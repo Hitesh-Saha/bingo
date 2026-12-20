@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "BINGO",
+    "slug": "bingo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "bingo",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#140F2D",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hitesh.bingo"
+    },
+    "android": {
+      "package": "com.hitesh.bingo",
+      "adaptiveIcon": {
+        "backgroundColor": "#140F2D"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "BINGO",
+      "backgroundColor": "#140F2D"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-audio",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow BINGO to access your camera to scan room invite QR codes."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

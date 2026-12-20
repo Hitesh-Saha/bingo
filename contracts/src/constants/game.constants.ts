@@ -1,0 +1,125 @@
+export const BINGO_LETTERS = ['B', 'I', 'N', 'G', 'O'] as const;
+export type BingoLetter = (typeof BINGO_LETTERS)[number];
+
+export const GRID_SIZE = 5;
+export const MIN_NUMBER = 1;
+export const MAX_NUMBER = 25;
+export const ROOM_ID_LENGTH = 6;
+
+export const TURN_DURATION_OPTIONS = [15, 20, 30] as const;
+export const DEFAULT_TURN_DURATION_SECONDS = 20;
+export const DISCONNECT_FORFEIT_SECONDS = 35;
+export type TurnDurationSeconds = (typeof TURN_DURATION_OPTIONS)[number];
+
+export const ACHIEVEMENT_DEFINITIONS = [
+  {
+    id: 'first_win',
+    title: 'First Win',
+    desc: 'Win your very first BINGO match',
+    icon: 'trophy',
+    color: '#FFD43B',
+  },
+  {
+    id: 'speed_demon',
+    title: 'Speed Demon',
+    desc: 'Win a match in under 60 seconds',
+    icon: 'flash',
+    color: '#FF922B',
+  },
+  {
+    id: 'double_strike',
+    title: 'Double Strike',
+    desc: 'Complete 2+ lines in a single move',
+    icon: 'layers',
+    color: '#A855F7',
+  },
+  {
+    id: 'clutch_winner',
+    title: 'Clutch Winner',
+    desc: 'Win a simultaneous BINGO tie-break',
+    icon: 'flame',
+    color: '#FF5A5F',
+  },
+  {
+    id: 'streak_3',
+    title: 'On Fire',
+    desc: 'Reach a 3-game win streak',
+    icon: 'trending-up',
+    color: '#10B981',
+  },
+  {
+    id: 'streak_5',
+    title: 'Unstoppable',
+    desc: 'Reach a 5-game win streak',
+    icon: 'rocket',
+    color: '#06B6D4',
+  },
+  {
+    id: 'veteran_10',
+    title: 'Veteran',
+    desc: 'Play 10 completed matches',
+    icon: 'medal',
+    color: '#3B82F6',
+  },
+  {
+    id: 'bot_slayer',
+    title: 'Bot Slayer',
+    desc: 'Defeat Master Bot on Hard',
+    icon: 'hardware-chip',
+    color: '#EC4899',
+  },
+] as const;
+export type AchievementDefinition = (typeof ACHIEVEMENT_DEFINITIONS)[number];
+export type AchievementId = AchievementDefinition['id'];
+
+export const BOT_DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
+export type BotDifficulty = (typeof BOT_DIFFICULTIES)[number];
+
+export const BOT_PROFILES: Record<
+  BotDifficulty,
+  { id: string; name: string; color: string; label: string; desc: string }
+> = {
+  easy: {
+    id: 'bot_easy',
+    name: 'Rookie Bot',
+    color: '#10B981',
+    label: 'Easy',
+    desc: 'Picks random numbers',
+  },
+  medium: {
+    id: 'bot_medium',
+    name: 'Tactical Bot',
+    color: '#F59E0B',
+    label: 'Medium',
+    desc: 'Targets nearly-complete lines',
+  },
+  hard: {
+    id: 'bot_hard',
+    name: 'Master Bot',
+    color: '#FF5A5F',
+    label: 'Hard',
+    desc: 'Hunts row/col/diagonal intersections',
+  },
+};
+
+export const EMOTE_OPTIONS = [
+  { id: 'fire', emoji: '🔥', label: 'Hot!' },
+  { id: 'shock', emoji: '😱', label: 'Whoa!' },
+  { id: 'laugh', emoji: '😂', label: 'Haha!' },
+  { id: 'gg', emoji: '👏', label: 'GG!' },
+  { id: 'one_away', emoji: '👀', label: 'One away!' },
+  { id: 'hurry', emoji: '⏳', label: 'Hurry!' },
+] as const;
+export type EmoteOption = (typeof EMOTE_OPTIONS)[number];
+export type EmoteId = EmoteOption['id'];
+
+export const AVATAR_COLORS = [
+  '#FF5A5F', // Coral Red
+  '#3B82F6', // Electric Blue
+  '#F59E0B', // Sunny Amber
+  '#10B981', // Emerald Green
+  '#A855F7', // Royal Purple
+  '#EC4899', // Hot Pink
+  '#06B6D4', // Cyber Cyan
+  '#F97316', // Arcade Orange
+] as const;

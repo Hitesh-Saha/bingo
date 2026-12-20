@@ -1,0 +1,15 @@
+{
+  "name": "bingo",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "install:all": "npm install --prefix contracts && npm run build --prefix contracts && npm install --prefix server && npm install --prefix mobile",
+    "dev:server": "npm run dev --prefix server",
+    "dev:mobile": "npm run start --prefix mobile",
+    "dev:web": "npm run web --prefix mobile",
+    "build:contracts": "npm run build --prefix contracts",
+    "build:server": "npm run build --prefix server",
+    "test:server": "npm run test --prefix server",
+    "typecheck": "npm run typecheck --prefix contracts && npm run typecheck --prefix server && npm run typecheck --prefix mobile"
+  }
+}
