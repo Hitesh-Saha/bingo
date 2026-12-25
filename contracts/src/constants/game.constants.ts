@@ -8,6 +8,7 @@ export const ROOM_ID_LENGTH = 6;
 
 export const TURN_DURATION_OPTIONS = [15, 20, 30] as const;
 export const DEFAULT_TURN_DURATION_SECONDS = 20;
+export const QUICK_PLAY_COUNTDOWN_SECONDS = 5;
 export const DISCONNECT_FORFEIT_SECONDS = 35;
 export type TurnDurationSeconds = (typeof TURN_DURATION_OPTIONS)[number];
 
@@ -112,6 +113,39 @@ export const EMOTE_OPTIONS = [
 ] as const;
 export type EmoteOption = (typeof EMOTE_OPTIONS)[number];
 export type EmoteId = EmoteOption['id'];
+
+export const QUICK_CHAT_OPTIONS = [
+  { id: 'ready', text: 'Ready?' },
+  { id: 'best_of_3', text: 'Best of 3?' },
+  { id: 'no_mercy', text: 'No mercy!' },
+  { id: 'slow_down', text: 'Slow down!' },
+  { id: 'good_luck', text: 'Good luck!' },
+  { id: 'nice_board', text: 'Nice board!' },
+  { id: 'bring_it', text: 'Bring it!' },
+  { id: 'nice_pick', text: 'Nice pick!' },
+  { id: 'close_one', text: 'So close!' },
+  { id: 'gg_wp', text: 'GG, well played!' },
+] as const;
+export type QuickChatOption = (typeof QUICK_CHAT_OPTIONS)[number];
+export type QuickChatId = QuickChatOption['id'];
+
+export const AVATAR_ICONS = [
+  { id: 'initials', label: 'Initials' },
+  { id: 'crown', label: 'Crown' },
+  { id: 'flash', label: 'Bolt' },
+  { id: 'dice', label: 'Dice' },
+  { id: 'rocket', label: 'Rocket' },
+  { id: 'flame', label: 'Flame' },
+  { id: 'star', label: 'Star' },
+  { id: 'diamond', label: 'Gem' },
+  { id: 'planet', label: 'Planet' },
+  { id: 'gamepad', label: 'Arcade' },
+  { id: 'skull', label: 'Skull' },
+  { id: 'shield', label: 'Shield' },
+  { id: 'sparkles', label: 'Magic' },
+] as const;
+export type AvatarIconOption = (typeof AVATAR_ICONS)[number];
+export type AvatarIconId = AvatarIconOption['id'];
 
 export const AVATAR_COLORS = [
   '#FF5A5F', // Coral Red

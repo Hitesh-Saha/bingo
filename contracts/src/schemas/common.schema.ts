@@ -8,6 +8,35 @@ export const TurnDurationSecondsSchema = z
 
 export const EmoteIdSchema = z.enum(['fire', 'shock', 'laugh', 'gg', 'one_away', 'hurry']);
 
+export const QuickChatIdSchema = z.enum([
+  'ready',
+  'best_of_3',
+  'no_mercy',
+  'slow_down',
+  'good_luck',
+  'nice_board',
+  'bring_it',
+  'nice_pick',
+  'close_one',
+  'gg_wp',
+]);
+
+export const AvatarIconIdSchema = z.enum([
+  'initials',
+  'crown',
+  'flash',
+  'dice',
+  'rocket',
+  'flame',
+  'star',
+  'diamond',
+  'planet',
+  'gamepad',
+  'skull',
+  'shield',
+  'sparkles',
+]);
+
 export const BotDifficultySchema = z.enum(['easy', 'medium', 'hard']);
 export const GameModeSchema = z.enum(['pvp', 'bot', 'quickplay']);
 export type GameMode = z.infer<typeof GameModeSchema>;

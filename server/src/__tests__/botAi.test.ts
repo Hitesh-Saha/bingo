@@ -30,6 +30,19 @@ describe('bot-ai.service', () => {
     assert.equal(pick, 13);
   });
 
+  it('medium bot completes a line with 4 already crossed and avoids called numbers', () => {
+    const called = new Set([1, 2, 3, 4]);
+    const pick = chooseBotMove(ORDERED_BOARD, called, 'medium');
+    assert.equal(pick, 5);
+
+    // Ensure it never picks an already called number over multiple trials
+    const partial = new Set([1, 7, 13, 19]);
+    for (let i = 0; i < 10; i++) {
+      const p = chooseBotMove(ORDERED_BOARD, partial, 'medium');
+      assert.ok(p !== null && !partial.has(p));
+    }
+  });
+
   it('returns null when no uncrossed numbers remain', () => {
     const full = new Set(ORDERED_BOARD.flat());
     assert.equal(chooseBotMove(ORDERED_BOARD, full, 'hard'), null);

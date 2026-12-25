@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DEFAULT_TURN_DURATION_SECONDS } from '../constants/game.constants';
 import {
+  AvatarIconIdSchema,
   BingoNumberSchema,
   PlayerIdSchema,
   PlayerNameSchema,
@@ -18,6 +19,7 @@ export const PlayerPublicSchema = z.object({
   id: PlayerIdSchema,
   name: PlayerNameSchema,
   avatarColor: z.string(),
+  avatarIcon: AvatarIconIdSchema.optional(),
   connected: z.boolean(),
   isHost: z.boolean(),
   isBot: z.boolean().default(false),

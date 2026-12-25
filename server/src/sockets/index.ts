@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { Server } from 'socket.io';
+import { SOCKET_EVENTS } from '@bingo/contracts';
 import { env } from '../config/env';
 import { MatchmakingService } from '../services/matchmaking.service';
 import { RoomService } from '../services/room.service';
@@ -18,6 +19,16 @@ export function createSocketServer(httpServer: http.Server, roomService: RoomSer
   // Wire shot-clock timeout auto-picks and bot moves back through Socket.IO
   roomService.setAutoMoveHandler((outcome) => {
     emitMoveOutcome(io, outcome);
+  });
+
+  // Wire delayed Quick Play match starts back through Socket.IO
+  roomService.setMatchStartHandler((outcome) => {
+    io.to(outcome.roomId).emit(SOCKET_EVENTS.ROOM_UPDATED, outcome.room);
+    for (const item of outcome.initialStates) {
+      if (item.socketId) {
+        io.to(item.socketId).emit(SOCKET_EVENTS.GAME_STARTED, item.state);
+      }
+    }
   });
 
   io.on('connection', (socket) => {

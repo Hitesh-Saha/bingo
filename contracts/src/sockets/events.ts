@@ -9,6 +9,7 @@ export const SOCKET_EVENTS = {
   ROOM_SWAP_CELLS: 'room:swapCells',
   ROOM_SET_READY: 'room:setReady',
   ROOM_SET_TURN_TIMER: 'room:setTurnTimer',
+  ROOM_SEND_CHAT: 'room:sendChat',
   GAME_SELECT_NUMBER: 'game:selectNumber',
   GAME_SEND_EMOTE: 'game:sendEmote',
   BOT_CREATE: 'bot:create',
@@ -18,11 +19,13 @@ export const SOCKET_EVENTS = {
   // Server -> Client
   ROOM_UPDATED: 'room:updated',
   ROOM_DRAFT_BOARD: 'room:draftBoard',
+  ROOM_CHAT: 'room:chat',
   GAME_STARTED: 'game:started',
   GAME_UPDATED: 'game:updated',
   GAME_FINISHED: 'game:finished',
   GAME_EMOTE: 'game:emote',
   QUEUE_MATCHED: 'queue:matched',
+  QUEUE_MATCH_CANCELLED: 'queue:matchCancelled',
   PLAYER_CONNECTION_CHANGED: 'player:connectionChanged',
   ERROR_EVENT: 'error:event',
 } as const;

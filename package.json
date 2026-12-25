@@ -3,13 +3,16 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "install:all": "npm install --prefix contracts && npm run build --prefix contracts && npm install --prefix server && npm install --prefix mobile",
+    "install:all": "npm install --prefix contracts && npm run build --prefix contracts && npm install --prefix server && npm install --prefix app",
     "dev:server": "npm run dev --prefix server",
-    "dev:mobile": "npm run start --prefix mobile",
-    "dev:web": "npm run web --prefix mobile",
+    "dev:app": "npm run start --prefix app",
+    "dev:web": "npm run web --prefix app",
     "build:contracts": "npm run build --prefix contracts",
     "build:server": "npm run build --prefix server",
+    "test": "npm run test:contracts && npm run test:server && npm run test:app",
+    "test:contracts": "npm run test --prefix contracts",
     "test:server": "npm run test --prefix server",
-    "typecheck": "npm run typecheck --prefix contracts && npm run typecheck --prefix server && npm run typecheck --prefix mobile"
+    "test:app": "npm run test --prefix app",
+    "typecheck": "npm run typecheck --prefix contracts && npm run typecheck --prefix server && npm run typecheck --prefix app"
   }
 }

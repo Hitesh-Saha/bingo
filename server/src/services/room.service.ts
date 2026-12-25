@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  AvatarIconId,
   BOT_PROFILES,
   Board,
   BotDifficulty,
@@ -16,7 +17,11 @@ import {
   MatchRecord,
   MatchResultType,
   PlayerPublic,
+  QUICK_CHAT_OPTIONS,
+  QUICK_PLAY_COUNTDOWN_SECONDS,
+  QuickChatId,
   RevealedPlayerBoard,
+  RoomChatBroadcast,
   RoomState,
   RoomStatus,
   TurnDurationSeconds,
@@ -40,6 +45,7 @@ interface RoomPlayer {
   id: string;
   name: string;
   avatarColor: string;
+  avatarIcon?: AvatarIconId;
   socketId: string | null;
   connected: boolean;
   isHost: boolean;
@@ -49,6 +55,7 @@ interface RoomPlayer {
   board: Board | null;
   completedLines: LineId[];
   lastEmoteAt: number;
+  lastChatAt: number;
   forfeitDeadlineAt?: string | null;
 }
 
@@ -91,6 +98,20 @@ export type MoveOutcome =
     }
   | { ok: false; error: RoomError };
 
+export interface MatchStartOutcome {
+  roomId: string;
+  room: RoomState;
+  initialStates: Array<{ socketId: string | null; state: GamePersonalState }>;
+}
+
+export interface PendingOpponentRef {
+  socketId: string;
+  playerId: string;
+  playerName: string;
+  avatarColor: string;
+  avatarIcon?: AvatarIconId;
+}
+
 export interface LeaveRoomResult {
   roomId: string;
   room: RoomState | null;
@@ -98,9 +119,11 @@ export interface LeaveRoomResult {
     winnerSocketId: string | null;
     payload: GameFinishedPayload;
   };
+  cancelledQuickPlayOpponent?: PendingOpponentRef | null;
 }
 
 const EMOTE_COOLDOWN_MS = 600;
+const CHAT_COOLDOWN_MS = 600;
 const TIMER_NETWORK_GRACE_MS = 250;
 
 export class RoomService {
@@ -109,9 +132,15 @@ export class RoomService {
   private readonly turnTimers = new Map<string, NodeJS.Timeout>();
   private readonly botTimers = new Map<string, NodeJS.Timeout>();
   private readonly disconnectTimers = new Map<string, NodeJS.Timeout>();
+  private readonly startTimers = new Map<string, NodeJS.Timeout>();
   private onAutoMoveHandler: ((outcome: MoveOutcome) => void) | null = null;
+  private onMatchStartHandler: ((outcome: MatchStartOutcome) => void) | null = null;
 
-  constructor(private readonly matchService: MatchService) {}
+  constructor(
+    private readonly matchService: MatchService,
+    private readonly disconnectGraceSeconds: number = DISCONNECT_FORFEIT_SECONDS,
+    private readonly quickPlayCountdownSeconds: number = QUICK_PLAY_COUNTDOWN_SECONDS
+  ) {}
 
   get activeRoomCount(): number {
     return this.rooms.size;
@@ -119,6 +148,48 @@ export class RoomService {
 
   setAutoMoveHandler(handler: (outcome: MoveOutcome) => void): void {
     this.onAutoMoveHandler = handler;
+  }
+
+  setMatchStartHandler(handler: (outcome: MatchStartOutcome) => void): void {
+    this.onMatchStartHandler = handler;
+  }
+
+  private clearStartTimer(roomId: string): void {
+    const existing = this.startTimers.get(roomId);
+    if (existing) {
+      clearTimeout(existing);
+      this.startTimers.delete(roomId);
+    }
+  }
+
+  private cancelPendingQuickPlay(
+    roomId: string,
+    leavingPlayerId: string
+  ): { isCancelled: false } | { isCancelled: true; opponent: PendingOpponentRef | null } {
+    const room = this.rooms.get(roomId);
+    if (!room || room.gameMode !== 'quickplay' || room.status !== 'ready' || !this.startTimers.has(roomId)) {
+      return { isCancelled: false };
+    }
+
+    this.clearStartTimer(roomId);
+    const opponentPlayer = room.players.find((p) => p.id !== leavingPlayerId && !p.isBot && p.connected && p.socketId);
+    const opponent: PendingOpponentRef | null = opponentPlayer?.socketId
+      ? {
+          socketId: opponentPlayer.socketId,
+          playerId: opponentPlayer.id,
+          playerName: opponentPlayer.name,
+          avatarColor: opponentPlayer.avatarColor,
+          avatarIcon: opponentPlayer.avatarIcon,
+        }
+      : null;
+
+    for (const p of room.players) {
+      if (p.socketId) {
+        this.socketIndex.delete(p.socketId);
+      }
+    }
+    this.rooms.delete(roomId);
+    return { isCancelled: true, opponent };
   }
 
   private disconnectKey(roomId: string, playerId: string): string {
@@ -155,7 +226,7 @@ export class RoomService {
     }
 
     this.clearDisconnectTimer(room.roomId, player.id);
-    const graceMs = DISCONNECT_FORFEIT_SECONDS * 1000;
+    const graceMs = this.disconnectGraceSeconds * 1000;
     const deadlineAt = new Date(Date.now() + graceMs).toISOString();
     player.forfeitDeadlineAt = deadlineAt;
 
@@ -312,6 +383,7 @@ export class RoomService {
       id: player.id,
       name: player.name,
       avatarColor: player.avatarColor,
+      avatarIcon: player.avatarIcon,
       connected: player.connected,
       isHost: player.isHost,
       isBot: player.isBot,
@@ -430,6 +502,7 @@ export class RoomService {
     const { room, winner, resultType, simultaneousBingo } = args;
     this.clearTurnTimer(room.roomId);
     this.clearBotTimer(room.roomId);
+    this.clearStartTimer(room.roomId);
     this.clearAllDisconnectTimersForRoom(room.roomId);
     room.turnDeadlineAt = null;
 
@@ -451,6 +524,7 @@ export class RoomService {
       playerId: p.id,
       playerName: p.name,
       avatarColor: p.avatarColor,
+      avatarIcon: p.avatarIcon,
       board: p.board!,
       completedLines: [...p.completedLines],
       bingoCount: getBingoCount(p.completedLines),
@@ -512,6 +586,7 @@ export class RoomService {
     playerId: string;
     playerName: string;
     avatarColor?: string;
+    avatarIcon?: AvatarIconId;
     turnDurationSeconds?: TurnDurationSeconds;
   }): { roomId: string; room: RoomState; draftBoard: Board } {
     this.detachSocket(args.socketId);
@@ -521,6 +596,7 @@ export class RoomService {
       id: args.playerId,
       name: args.playerName,
       avatarColor: pickAvatarColor(args.avatarColor),
+      avatarIcon: args.avatarIcon,
       socketId: args.socketId,
       connected: true,
       isHost: true,
@@ -530,6 +606,7 @@ export class RoomService {
       board: null,
       completedLines: [],
       lastEmoteAt: 0,
+      lastChatAt: 0,
     };
     const room: Room = {
       roomId,
@@ -562,6 +639,7 @@ export class RoomService {
     playerId: string;
     playerName: string;
     avatarColor?: string;
+    avatarIcon?: AvatarIconId;
   }):
     | {
         ok: true;
@@ -588,6 +666,9 @@ export class RoomService {
       existing.connected = true;
       existing.forfeitDeadlineAt = null;
       existing.name = args.playerName;
+      if (args.avatarIcon !== undefined) {
+        existing.avatarIcon = args.avatarIcon;
+      }
       this.clearDisconnectTimer(room.roomId, existing.id);
       room.updatedAt = Date.now();
       this.socketIndex.set(args.socketId, { roomId: room.roomId, playerId: existing.id });
@@ -617,6 +698,7 @@ export class RoomService {
       id: args.playerId,
       name: args.playerName,
       avatarColor: pickAvatarColor(args.avatarColor, room.players[0]?.avatarColor),
+      avatarIcon: args.avatarIcon,
       socketId: args.socketId,
       connected: true,
       isHost: false,
@@ -626,6 +708,7 @@ export class RoomService {
       board: null,
       completedLines: [],
       lastEmoteAt: 0,
+      lastChatAt: 0,
     };
     room.players.push(guest);
     room.status = 'ready';
@@ -649,6 +732,7 @@ export class RoomService {
     playerId: string;
     playerName: string;
     avatarColor?: string;
+    avatarIcon?: AvatarIconId;
     difficulty: BotDifficulty;
     turnDurationSeconds?: TurnDurationSeconds;
   }): { roomId: string; room: RoomState; initialState: GamePersonalState } {
@@ -663,6 +747,7 @@ export class RoomService {
       id: args.playerId,
       name: args.playerName,
       avatarColor: humanColor,
+      avatarIcon: args.avatarIcon,
       socketId: args.socketId,
       connected: true,
       isHost: true,
@@ -672,12 +757,14 @@ export class RoomService {
       board: null,
       completedLines: [],
       lastEmoteAt: 0,
+      lastChatAt: 0,
     };
 
     const bot: RoomPlayer = {
       id: profile.id,
       name: profile.name,
       avatarColor: botColor,
+      avatarIcon: 'gamepad',
       socketId: null,
       connected: true,
       isHost: false,
@@ -687,6 +774,7 @@ export class RoomService {
       board: null,
       completedLines: [],
       lastEmoteAt: 0,
+      lastChatAt: 0,
     };
 
     const room: Room = {
@@ -719,15 +807,16 @@ export class RoomService {
   }
 
   /**
-   * Pairs two Quick Play matchmaking players into a fresh room and starts immediately.
+   * Pairs two Quick Play matchmaking players into a fresh room and schedules a countdown before starting.
    */
   createMatchedRoom(
-    playerA: { socketId: string; playerId: string; playerName: string; avatarColor?: string },
-    playerB: { socketId: string; playerId: string; playerName: string; avatarColor?: string }
+    playerA: { socketId: string; playerId: string; playerName: string; avatarColor?: string; avatarIcon?: AvatarIconId },
+    playerB: { socketId: string; playerId: string; playerName: string; avatarColor?: string; avatarIcon?: AvatarIconId }
   ): {
     roomId: string;
     room: RoomState;
-    initialStates: Array<{ socketId: string | null; state: GamePersonalState }>;
+    startsAt: string;
+    countdownSeconds: number;
   } {
     const colorA = pickAvatarColor(playerA.avatarColor);
     const created = this.createRoom({ ...playerA, avatarColor: colorA });
@@ -737,6 +826,7 @@ export class RoomService {
       playerId: playerB.playerId,
       playerName: playerB.playerName,
       avatarColor: pickAvatarColor(playerB.avatarColor, colorA),
+      avatarIcon: playerB.avatarIcon,
     });
 
     if (!joined.ok) {
@@ -745,11 +835,40 @@ export class RoomService {
 
     const room = this.rooms.get(created.roomId)!;
     room.gameMode = 'quickplay';
-    const initialStates = this.beginMatch(room, { useDraftBoards: false });
+
+    const countdownSeconds = Math.max(1, Math.ceil(this.quickPlayCountdownSeconds));
+    const delayMs = Math.max(0, Math.round(this.quickPlayCountdownSeconds * 1000));
+    const startsAt = new Date(Date.now() + delayMs).toISOString();
+
+    this.clearStartTimer(room.roomId);
+    const timer = setTimeout(() => {
+      this.startTimers.delete(room.roomId);
+      const currentRoom = this.rooms.get(room.roomId);
+      if (
+        !currentRoom ||
+        currentRoom.status !== 'ready' ||
+        currentRoom.players.length !== 2 ||
+        !currentRoom.players.every((p) => p.connected)
+      ) {
+        return;
+      }
+
+      const initialStates = this.beginMatch(currentRoom, { useDraftBoards: false });
+      this.onMatchStartHandler?.({
+        roomId: currentRoom.roomId,
+        room: this.toRoomState(currentRoom),
+        initialStates,
+      });
+    }, delayMs);
+
+    timer.unref();
+    this.startTimers.set(room.roomId, timer);
+
     return {
       roomId: room.roomId,
       room: this.toRoomState(room),
-      initialStates,
+      startsAt,
+      countdownSeconds,
     };
   }
 
@@ -861,6 +980,9 @@ export class RoomService {
     if (room.status === 'playing') {
       return { ok: false, error: { code: 'ALREADY_PLAYING', message: 'Game is already in progress.' } };
     }
+    if (this.startTimers.has(room.roomId)) {
+      return { ok: false, error: { code: 'MATCH_STARTING', message: 'Match countdown is already running.' } };
+    }
 
     const initialStates = this.beginMatch(room, { useDraftBoards: true });
     return { ok: true, room: this.toRoomState(room), initialStates };
@@ -925,6 +1047,47 @@ export class RoomService {
         emoteId: option.id,
         emoji: option.emoji,
         label: option.label,
+        sentAt: new Date(now).toISOString(),
+      },
+    };
+  }
+
+  sendQuickChat(args: {
+    roomId: string;
+    playerId: string;
+    chatId: QuickChatId;
+  }): { ok: true; chat: RoomChatBroadcast } | { ok: false; error: RoomError } {
+    const room = this.rooms.get(args.roomId.toUpperCase());
+    if (!room) {
+      return { ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'Room not found.' } };
+    }
+    const sender = room.players.find((p) => p.id === args.playerId);
+    if (!sender) {
+      return { ok: false, error: { code: 'NOT_PARTICIPANT', message: 'You are not in this room.' } };
+    }
+
+    const now = Date.now();
+    if (now - sender.lastChatAt < CHAT_COOLDOWN_MS) {
+      return { ok: false, error: { code: 'RATE_LIMITED', message: 'Hold on a moment before sending another message.' } };
+    }
+
+    const option = QUICK_CHAT_OPTIONS.find((c) => c.id === args.chatId);
+    if (!option) {
+      return { ok: false, error: { code: 'INVALID_CHAT', message: 'Unknown quick chat message.' } };
+    }
+
+    sender.lastChatAt = now;
+    return {
+      ok: true,
+      chat: {
+        id: crypto.randomUUID(),
+        roomId: room.roomId,
+        senderId: sender.id,
+        senderName: sender.name,
+        senderColor: sender.avatarColor,
+        senderIcon: sender.avatarIcon,
+        chatId: option.id,
+        text: option.text,
         sentAt: new Date(now).toISOString(),
       },
     };
@@ -1025,6 +1188,15 @@ export class RoomService {
       return { roomId: args.roomId, room: null };
     }
 
+    const pendingCancelled = this.cancelPendingQuickPlay(room.roomId, args.playerId);
+    if (pendingCancelled.isCancelled) {
+      return {
+        roomId: room.roomId,
+        room: null,
+        cancelledQuickPlayOpponent: pendingCancelled.opponent,
+      };
+    }
+
     const playerIdx = room.players.findIndex((p) => p.id === args.playerId);
     if (playerIdx === -1) {
       return { roomId: room.roomId, room: this.toRoomState(room) };
@@ -1054,6 +1226,7 @@ export class RoomService {
     if (room.players.length === 0 || !anyHumansLeft) {
       this.clearTurnTimer(room.roomId);
       this.clearBotTimer(room.roomId);
+      this.clearStartTimer(room.roomId);
       this.rooms.delete(room.roomId);
       return { roomId: room.roomId, room: null, forfeitFinished };
     }
@@ -1083,6 +1256,7 @@ export class RoomService {
     playerId: string;
     room: RoomState;
     forfeitDeadlineAt: string | null;
+    cancelledQuickPlayOpponent?: PendingOpponentRef | null;
   } | null {
     const ref = this.socketIndex.get(socketId);
     if (!ref) {
@@ -1097,6 +1271,21 @@ export class RoomService {
     const player = room.players.find((p) => p.id === ref.playerId);
     if (!player) {
       return null;
+    }
+
+    if (player.socketId === socketId) {
+      const pendingCancelled = this.cancelPendingQuickPlay(room.roomId, player.id);
+      if (pendingCancelled.isCancelled) {
+        player.socketId = null;
+        player.connected = false;
+        return {
+          roomId: room.roomId,
+          playerId: player.id,
+          room: this.toRoomState(room),
+          forfeitDeadlineAt: null,
+          cancelledQuickPlayOpponent: pendingCancelled.opponent,
+        };
+      }
     }
 
     let forfeitDeadlineAt: string | null = null;
@@ -1121,6 +1310,7 @@ export class RoomService {
       if (!anyConnected && now - room.updatedAt > maxAgeMs) {
         this.clearTurnTimer(id);
         this.clearBotTimer(id);
+        this.clearStartTimer(id);
         this.clearAllDisconnectTimersForRoom(id);
         this.rooms.delete(id);
       }
@@ -1136,6 +1326,10 @@ export class RoomService {
       clearTimeout(timer);
     }
     this.botTimers.clear();
+    for (const timer of this.startTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.startTimers.clear();
     for (const timer of this.disconnectTimers.values()) {
       clearTimeout(timer);
     }

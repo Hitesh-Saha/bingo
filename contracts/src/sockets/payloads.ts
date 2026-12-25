@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  AvatarIconIdSchema,
   BingoNumberSchema,
   BoardSchema,
   BotDifficultySchema,
@@ -9,6 +10,7 @@ import {
   GamePersonalStateSchema,
   PlayerIdSchema,
   PlayerNameSchema,
+  QuickChatIdSchema,
   RoomIdSchema,
   RoomStateSchema,
   TurnDurationSecondsSchema,
@@ -19,6 +21,7 @@ export const RoomCreatePayloadSchema = z.object({
   playerId: PlayerIdSchema,
   playerName: PlayerNameSchema,
   avatarColor: z.string().optional(),
+  avatarIcon: AvatarIconIdSchema.optional(),
   turnDurationSeconds: TurnDurationSecondsSchema.optional(),
 });
 
@@ -27,6 +30,7 @@ export const RoomJoinPayloadSchema = z.object({
   playerId: PlayerIdSchema,
   playerName: PlayerNameSchema,
   avatarColor: z.string().optional(),
+  avatarIcon: AvatarIconIdSchema.optional(),
 });
 
 export const RoomPlayerActionSchema = z.object({
@@ -65,10 +69,17 @@ export const GameSendEmotePayloadSchema = z.object({
   emoteId: EmoteIdSchema,
 });
 
+export const RoomSendChatPayloadSchema = z.object({
+  roomId: RoomIdSchema,
+  playerId: PlayerIdSchema,
+  chatId: QuickChatIdSchema,
+});
+
 export const BotCreatePayloadSchema = z.object({
   playerId: PlayerIdSchema,
   playerName: PlayerNameSchema,
   avatarColor: z.string().optional(),
+  avatarIcon: AvatarIconIdSchema.optional(),
   difficulty: BotDifficultySchema,
   turnDurationSeconds: TurnDurationSecondsSchema.optional(),
 });
@@ -77,6 +88,7 @@ export const QueueJoinPayloadSchema = z.object({
   playerId: PlayerIdSchema,
   playerName: PlayerNameSchema,
   avatarColor: z.string().optional(),
+  avatarIcon: AvatarIconIdSchema.optional(),
 });
 
 export const QueueLeavePayloadSchema = z.object({
@@ -87,6 +99,15 @@ export const QueueMatchedPayloadSchema = z.object({
   roomId: RoomIdSchema,
   opponentName: PlayerNameSchema,
   opponentColor: z.string(),
+  opponentIcon: AvatarIconIdSchema.optional(),
+  startsAt: z.string(),
+  countdownSeconds: z.number().int().positive(),
+});
+
+export const QueueMatchCancelledPayloadSchema = z.object({
+  roomId: RoomIdSchema,
+  reason: z.string(),
+  requeued: z.boolean(),
 });
 
 // Server -> Client payloads
@@ -99,6 +120,18 @@ export const GameEmoteBroadcastSchema = z.object({
   emoteId: EmoteIdSchema,
   emoji: z.string(),
   label: z.string(),
+  sentAt: z.string(),
+});
+
+export const RoomChatBroadcastSchema = z.object({
+  id: z.string(),
+  roomId: RoomIdSchema,
+  senderId: PlayerIdSchema,
+  senderName: PlayerNameSchema,
+  senderColor: z.string(),
+  senderIcon: AvatarIconIdSchema.optional(),
+  chatId: QuickChatIdSchema,
+  text: z.string(),
   sentAt: z.string(),
 });
 
@@ -181,12 +214,15 @@ export type RoomSetReadyPayload = z.infer<typeof RoomSetReadyPayloadSchema>;
 export type RoomSetTurnTimerPayload = z.infer<typeof RoomSetTurnTimerPayloadSchema>;
 export type GameSelectNumberPayload = z.infer<typeof GameSelectNumberPayloadSchema>;
 export type GameSendEmotePayload = z.infer<typeof GameSendEmotePayloadSchema>;
+export type RoomSendChatPayload = z.infer<typeof RoomSendChatPayloadSchema>;
 export type BotCreatePayload = z.infer<typeof BotCreatePayloadSchema>;
 export type QueueJoinPayload = z.infer<typeof QueueJoinPayloadSchema>;
 export type QueueLeavePayload = z.infer<typeof QueueLeavePayloadSchema>;
 export type QueueMatchedPayload = z.infer<typeof QueueMatchedPayloadSchema>;
+export type QueueMatchCancelledPayload = z.infer<typeof QueueMatchCancelledPayloadSchema>;
 export type QueueJoinAck = z.infer<typeof QueueJoinAckSchema>;
 export type GameEmoteBroadcast = z.infer<typeof GameEmoteBroadcastSchema>;
+export type RoomChatBroadcast = z.infer<typeof RoomChatBroadcastSchema>;
 export type SocketError = z.infer<typeof SocketErrorSchema>;
 export type RoomCreateAck = z.infer<typeof RoomCreateAckSchema>;
 export type RoomJoinAck = z.infer<typeof RoomJoinAckSchema>;

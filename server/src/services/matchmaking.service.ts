@@ -1,8 +1,11 @@
+import { AvatarIconId } from '@bingo/contracts';
+
 export interface QueuedPlayer {
   socketId: string;
   playerId: string;
   playerName: string;
   avatarColor?: string;
+  avatarIcon?: AvatarIconId;
   enqueuedAt: number;
 }
 

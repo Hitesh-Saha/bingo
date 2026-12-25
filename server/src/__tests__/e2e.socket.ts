@@ -62,7 +62,7 @@ async function main() {
   assert.ok(createRes.draftBoard.length === 5, 'Creator should receive initial draft board');
   assert.ok(joinRes.draftBoard && joinRes.draftBoard.length === 5, 'Guest should receive draft board');
 
-  // 2b. Test lobby shot clock setting, reshuffle, cell swap, and board lock-in
+  // 2b. Test lobby Timer setting, reshuffle, cell swap, and board lock-in
   const timerAck = await emitWithAck<SimpleAck>(s1, SOCKET_EVENTS.ROOM_SET_TURN_TIMER, {
     roomId,
     playerId: p1.playerId,
@@ -121,7 +121,7 @@ async function main() {
   const [em1, em2] = await Promise.all([p1Emote, p2Emote]);
   assert.equal(em1.emoji, '🔥');
   assert.equal(em2.senderId, p1.playerId);
-  console.log('[e2e] Verified draft board swap, 15s shot clock, and live emote broadcast');
+  console.log('[e2e] Verified draft board swap, 15s timer, and live emote broadcast');
 
   // Verify privacy invariant: no opponent board/progress keys leaked
   assert.equal('opponentBoard' in s1State, false);
@@ -282,22 +282,29 @@ async function main() {
   );
   console.log(`[e2e] Forfeit win verified: ${forfeitResult.winnerName} won by forfeit`);
 
-  // 7. Verify Quick Play Matchmaking pairs two waiting players automatically
+  // 7. Verify Quick Play Matchmaking pairs two waiting players with a countdown before start
   const qJoin1 = await emitWithAck<QueueJoinAck>(s1, SOCKET_EVENTS.QUEUE_JOIN, p1);
   assert.ok(qJoin1.ok && qJoin1.status === 'searching', 'First player should wait in queue');
 
   const p1Matched = waitForEvent<QueueMatchedPayload>(s1, SOCKET_EVENTS.QUEUE_MATCHED);
   const p2Matched = waitForEvent<QueueMatchedPayload>(s2, SOCKET_EVENTS.QUEUE_MATCHED);
-  const p1QuickStart = waitForEvent<GamePersonalState>(s1, SOCKET_EVENTS.GAME_STARTED);
-  const p2QuickStart = waitForEvent<GamePersonalState>(s2, SOCKET_EVENTS.GAME_STARTED);
+  const p1QuickStart = waitForEvent<GamePersonalState>(s1, SOCKET_EVENTS.GAME_STARTED, 10000);
+  const p2QuickStart = waitForEvent<GamePersonalState>(s2, SOCKET_EVENTS.GAME_STARTED, 10000);
 
   const qJoin2 = await emitWithAck<QueueJoinAck>(s2, SOCKET_EVENTS.QUEUE_JOIN, p2);
   assert.ok(qJoin2.ok && qJoin2.status === 'matched', 'Second player should match immediately');
 
-  const [m1, m2, qs1, qs2] = await Promise.all([p1Matched, p2Matched, p1QuickStart, p2QuickStart]);
+  const matchedAt = Date.now();
+  const [m1, m2] = await Promise.all([p1Matched, p2Matched]);
   assert.equal(m1.roomId, m2.roomId);
+  assert.equal(m1.countdownSeconds, 5);
+  assert.ok(m1.startsAt && m2.startsAt, 'Expected startsAt timestamp on queue:matched');
+
+  const [qs1, qs2] = await Promise.all([p1QuickStart, p2QuickStart]);
+  const elapsedMs = Date.now() - matchedAt;
   assert.equal(qs1.roomId, qs2.roomId);
-  console.log(`[e2e] Quick Play matched verified: room ${m1.roomId}`);
+  assert.ok(elapsedMs >= 4500, `Expected Quick Play countdown before start, got ${elapsedMs}ms`);
+  console.log(`[e2e] Quick Play matched & countdown verified: room ${m1.roomId} (${elapsedMs}ms)`);
 
   // Clean up quick play room
   await emitWithAck<SimpleAck>(s1, SOCKET_EVENTS.ROOM_LEAVE, {

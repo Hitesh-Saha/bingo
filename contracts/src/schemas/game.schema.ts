@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { DEFAULT_TURN_DURATION_SECONDS } from '../constants/game.constants';
 import {
   AchievementIdSchema,
+  AvatarIconIdSchema,
   BingoNumberSchema,
   BoardSchema,
   BotDifficultySchema,
@@ -44,6 +45,7 @@ export const RevealedPlayerBoardSchema = z.object({
   playerId: PlayerIdSchema,
   playerName: PlayerNameSchema,
   avatarColor: z.string(),
+  avatarIcon: AvatarIconIdSchema.optional(),
   board: BoardSchema,
   completedLines: z.array(LineIdSchema),
   bingoCount: z.number().int().min(0).max(5),

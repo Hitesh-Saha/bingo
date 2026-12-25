@@ -2,14 +2,14 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE="${1:-mobile}"
+MODE="${1:-app}"
 
 usage() {
   cat <<EOF
 Usage: ./start.sh [mode]
 
 Modes:
-  mobile   Start backend server + Expo dev server (default)
+  app      Start backend server + Expo dev server (default)
   web      Start backend server + Expo Web (great for 2-tab testing)
   ios      Start backend server + iOS Simulator
   android  Start backend server + Android Emulator
@@ -24,7 +24,7 @@ if [[ "$MODE" == "-h" || "$MODE" == "--help" ]]; then
 fi
 
 case "$MODE" in
-  mobile|web|ios|android|server) ;;
+  app|web|ios|android|server) ;;
   *)
     echo "Unknown mode: $MODE"
     echo
@@ -49,9 +49,9 @@ if [[ ! -d "$ROOT_DIR/server/node_modules" ]]; then
   npm install --prefix "$ROOT_DIR/server"
 fi
 
-if [[ "$MODE" != "server" && ! -d "$ROOT_DIR/mobile/node_modules" ]]; then
-  echo "[setup] Installing mobile dependencies..."
-  npm install --prefix "$ROOT_DIR/mobile"
+if [[ "$MODE" != "server" && ! -d "$ROOT_DIR/app/node_modules" ]]; then
+  echo "[setup] Installing app dependencies..."
+  npm install --prefix "$ROOT_DIR/app"
 fi
 
 if [[ "$MODE" == "server" ]]; then
@@ -81,8 +81,8 @@ sleep 1
 
 echo "[start] Starting Expo app (mode: $MODE)..."
 case "$MODE" in
-  mobile)  npm run start --prefix "$ROOT_DIR/mobile" ;;
-  web)     npm run web --prefix "$ROOT_DIR/mobile" ;;
-  ios)     npm run ios --prefix "$ROOT_DIR/mobile" ;;
-  android) npm run android --prefix "$ROOT_DIR/mobile" ;;
+  app)     npm run start --prefix "$ROOT_DIR/app" ;;
+  web)     npm run web --prefix "$ROOT_DIR/app" ;;
+  ios)     npm run ios --prefix "$ROOT_DIR/app" ;;
+  android) npm run android --prefix "$ROOT_DIR/app" ;;
 esac

@@ -12,6 +12,7 @@ import {
   RoomJoinAck,
   RoomJoinPayloadSchema,
   RoomPlayerActionSchema,
+  RoomSendChatPayloadSchema,
   RoomSetReadyPayloadSchema,
   RoomSetTurnTimerPayloadSchema,
   RoomSwapCellsPayloadSchema,
@@ -19,7 +20,50 @@ import {
   SimpleAck,
 } from '@bingo/contracts';
 import { MatchmakingService } from '../services/matchmaking.service';
-import { MoveOutcome, RoomService } from '../services/room.service';
+import { MoveOutcome, PendingOpponentRef, RoomService } from '../services/room.service';
+
+function handleCancelledQuickPlay(
+  io: Server,
+  matchmakingService: MatchmakingService,
+  roomId: string,
+  opponent: PendingOpponentRef | null | undefined
+): void {
+  if (!opponent) return;
+  const opponentSocket = io.sockets.sockets.get(opponent.socketId);
+  if (!opponentSocket) return;
+
+  opponentSocket.leave(roomId);
+  const requeuedOpponent = matchmakingService.enqueue({
+    socketId: opponent.socketId,
+    playerId: opponent.playerId,
+    playerName: opponent.playerName,
+    avatarColor: opponent.avatarColor,
+    avatarIcon: opponent.avatarIcon,
+  });
+
+  // Normally they simply return to searching; if someone else is already waiting, notify them cleanly
+  if (requeuedOpponent) {
+    io.to(opponent.socketId).emit(SOCKET_EVENTS.QUEUE_MATCH_CANCELLED, {
+      roomId,
+      reason: 'Opponent left before the match started.',
+      requeued: false,
+    });
+    matchmakingService.enqueue({
+      socketId: requeuedOpponent.socketId,
+      playerId: requeuedOpponent.playerId,
+      playerName: requeuedOpponent.playerName,
+      avatarColor: requeuedOpponent.avatarColor,
+      avatarIcon: requeuedOpponent.avatarIcon,
+    });
+    return;
+  }
+
+  io.to(opponent.socketId).emit(SOCKET_EVENTS.QUEUE_MATCH_CANCELLED, {
+    roomId,
+    reason: 'Opponent left before the match started.',
+    requeued: true,
+  });
+}
 
 export function emitMoveOutcome(io: Server, outcome: MoveOutcome): void {
   if (!outcome.ok) return;
@@ -62,6 +106,7 @@ export function registerRoomSocketHandlers(
         playerId: parsed.data.playerId,
         playerName: parsed.data.playerName,
         avatarColor: parsed.data.avatarColor,
+        avatarIcon: parsed.data.avatarIcon,
         turnDurationSeconds: parsed.data.turnDurationSeconds,
       });
 
@@ -97,6 +142,7 @@ export function registerRoomSocketHandlers(
         playerId: parsed.data.playerId,
         playerName: parsed.data.playerName,
         avatarColor: parsed.data.avatarColor,
+        avatarIcon: parsed.data.avatarIcon,
       });
 
       if (!result.ok) {
@@ -303,6 +349,26 @@ export function registerRoomSocketHandlers(
   );
 
   socket.on(
+    SOCKET_EVENTS.ROOM_SEND_CHAT,
+    (rawPayload: unknown, ack?: (res: SimpleAck) => void) => {
+      const parsed = RoomSendChatPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        ack?.({ ok: false, error: { code: 'INVALID_PAYLOAD', message: 'Invalid quick chat message.' } });
+        return;
+      }
+
+      const result = roomService.sendQuickChat(parsed.data);
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error });
+        return;
+      }
+
+      ack?.({ ok: true });
+      io.to(result.chat.roomId).emit(SOCKET_EVENTS.ROOM_CHAT, result.chat);
+    }
+  );
+
+  socket.on(
     SOCKET_EVENTS.ROOM_LEAVE,
     async (rawPayload: unknown, ack?: (res: SimpleAck) => void) => {
       const parsed = RoomPlayerActionSchema.safeParse(rawPayload);
@@ -317,6 +383,11 @@ export function registerRoomSocketHandlers(
       });
       socket.leave(parsed.data.roomId.toUpperCase());
       ack?.({ ok: true });
+
+      if (result.cancelledQuickPlayOpponent !== undefined) {
+        handleCancelledQuickPlay(io, matchmakingService, result.roomId, result.cancelledQuickPlayOpponent);
+        return;
+      }
 
       if (result.room) {
         io.to(result.roomId).emit(SOCKET_EVENTS.ROOM_UPDATED, result.room);
@@ -350,6 +421,7 @@ export function registerRoomSocketHandlers(
         playerId: parsed.data.playerId,
         playerName: parsed.data.playerName,
         avatarColor: parsed.data.avatarColor,
+        avatarIcon: parsed.data.avatarIcon,
         difficulty: parsed.data.difficulty,
         turnDurationSeconds: parsed.data.turnDurationSeconds,
       });
@@ -384,6 +456,7 @@ export function registerRoomSocketHandlers(
         playerId: parsed.data.playerId,
         playerName: parsed.data.playerName,
         avatarColor: parsed.data.avatarColor,
+        avatarIcon: parsed.data.avatarIcon,
       });
 
       if (!opponent) {
@@ -399,6 +472,7 @@ export function registerRoomSocketHandlers(
           playerId: parsed.data.playerId,
           playerName: parsed.data.playerName,
           avatarColor: parsed.data.avatarColor,
+          avatarIcon: parsed.data.avatarIcon,
         });
         ack?.({ ok: true, status: 'searching' });
         return;
@@ -410,12 +484,14 @@ export function registerRoomSocketHandlers(
           playerId: opponent.playerId,
           playerName: opponent.playerName,
           avatarColor: opponent.avatarColor,
+          avatarIcon: opponent.avatarIcon,
         },
         {
           socketId: socket.id,
           playerId: parsed.data.playerId,
           playerName: parsed.data.playerName,
           avatarColor: parsed.data.avatarColor,
+          avatarIcon: parsed.data.avatarIcon,
         }
       );
 
@@ -429,19 +505,20 @@ export function registerRoomSocketHandlers(
         roomId: matched.roomId,
         opponentName: pB.name,
         opponentColor: pB.avatarColor,
+        opponentIcon: pB.avatarIcon,
+        startsAt: matched.startsAt,
+        countdownSeconds: matched.countdownSeconds,
       });
       io.to(socket.id).emit(SOCKET_EVENTS.QUEUE_MATCHED, {
         roomId: matched.roomId,
         opponentName: pA.name,
         opponentColor: pA.avatarColor,
+        opponentIcon: pA.avatarIcon,
+        startsAt: matched.startsAt,
+        countdownSeconds: matched.countdownSeconds,
       });
 
       io.to(matched.roomId).emit(SOCKET_EVENTS.ROOM_UPDATED, matched.room);
-      for (const item of matched.initialStates) {
-        if (item.socketId) {
-          io.to(item.socketId).emit(SOCKET_EVENTS.GAME_STARTED, item.state);
-        }
-      }
     }
   );
 
@@ -462,6 +539,15 @@ export function registerRoomSocketHandlers(
     matchmakingService.removeBySocketId(socket.id);
     const detached = roomService.detachSocket(socket.id);
     if (detached) {
+      if (detached.cancelledQuickPlayOpponent !== undefined) {
+        handleCancelledQuickPlay(
+          io,
+          matchmakingService,
+          detached.roomId,
+          detached.cancelledQuickPlayOpponent
+        );
+        return;
+      }
       io.to(detached.roomId).emit(SOCKET_EVENTS.ROOM_UPDATED, detached.room);
       io.to(detached.roomId).emit(SOCKET_EVENTS.PLAYER_CONNECTION_CHANGED, {
         roomId: detached.roomId,
