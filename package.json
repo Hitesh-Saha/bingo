@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "install:all": "npm install --prefix contracts && npm run build --prefix contracts && npm install --prefix server && npm install --prefix app",
+    "install:all": "npm install --prefix contracts && npm install --prefix server && npm install --prefix app",
     "dev:server": "npm run dev --prefix server",
     "dev:app": "npm run start --prefix app",
     "dev:web": "npm run web --prefix app",

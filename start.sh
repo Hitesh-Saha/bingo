@@ -33,17 +33,7 @@ case "$MODE" in
     ;;
 esac
 
-# Ensure dependencies are installed in each standalone package
-if [[ ! -d "$ROOT_DIR/contracts/node_modules" ]]; then
-  echo "[setup] Installing contracts dependencies..."
-  npm install --prefix "$ROOT_DIR/contracts"
-fi
-
-if [[ ! -d "$ROOT_DIR/contracts/dist" ]]; then
-  echo "[setup] Building @bingo/contracts..."
-  npm run build --prefix "$ROOT_DIR/contracts"
-fi
-
+# Ensure dependencies are installed in server and app
 if [[ ! -d "$ROOT_DIR/server/node_modules" ]]; then
   echo "[setup] Installing server dependencies..."
   npm install --prefix "$ROOT_DIR/server"
