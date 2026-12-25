@@ -127,3 +127,31 @@ npm run test:e2e --prefix server
 # Type-check all packages
 npm run typecheck
 ```
+
+## Publishing `@hitesh-saha/bingo-contracts` (GitHub Packages)
+`contracts/` is configured for **GitHub Packages** (`https://npm.pkg.github.com`).
+
+### Option A — Automated via GitHub Actions (Recommended)
+Push your changes and create a `contracts-v*` tag (matching `contracts/package.json` version):
+```bash
+git tag contracts-v1.0.0
+git push origin contracts-v1.0.0
+```
+Or run **Actions → Publish Contracts Package → Run workflow** manually in GitHub.
+
+### Option B — Publish Manually
+1. Create a GitHub Personal Access Token (classic) with `write:packages` and `read:packages`.
+2. Add to `~/.npmrc`:
+   ```ini
+   @hitesh-saha:registry=https://npm.pkg.github.com
+   //npm.pkg.github.com/:_authToken=<YOUR_GITHUB_PAT>
+   ```
+3. Publish:
+   ```bash
+   cd contracts
+   npm publish
+   ```
+
+### Consuming the Published Package
+Once published, add `.npmrc` (see `.npmrc.example`) with `NODE_AUTH_TOKEN` set to a token with `read:packages` in your local machine / Render / Railway / Vercel / EAS env, and switch `server/` and `app/` dependencies from `"@bingo/contracts": "file:../contracts"` to `"@hitesh-saha/bingo-contracts": "^1.0.0"`.
+

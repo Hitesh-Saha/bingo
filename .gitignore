@@ -3,6 +3,7 @@ dist/
 .expo/
 .env
 .env.local
+.npmrc
 dist-verify/
 *.log
 .DS_Store
