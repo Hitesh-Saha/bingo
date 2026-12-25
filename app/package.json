@@ -12,7 +12,7 @@
     "test": "rm -rf .test-dist && tsc -p tsconfig.test.json && node --require ./tests/setup.cjs --test tests/*.test.cjs && rm -rf .test-dist"
   },
   "dependencies": {
-    "@bingo/contracts": "file:../contracts",
+    "@bingo/contracts": "npm:@hitesh-saha/bingo-contracts@^1.0.0",
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@supabase/supabase-js": "^2.120.1",
