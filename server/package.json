@@ -15,7 +15,7 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
-    "@bingo/contracts": "npm:@hitesh-saha/bingo-contracts@^1.0.0",
+    "@bingo/contracts": "npm:@hitesh-saha/bingo-contracts@^1.1.2",
     "@ts-rest/core": "^3.52.1",
     "@ts-rest/express": "^3.52.1",
     "cors": "^2.8.5",
