@@ -44,6 +44,40 @@ export type GameMode = z.infer<typeof GameModeSchema>;
 export const LeaderboardSortSchema = z.enum(['wins', 'streak', 'fastest']);
 export type LeaderboardSort = z.infer<typeof LeaderboardSortSchema>;
 
+export const RankedLeaderboardSortSchema = z.enum(['elo', 'wins', 'streak', 'fastest']);
+export type RankedLeaderboardSort = z.infer<typeof RankedLeaderboardSortSchema>;
+
+export const RankTierSchema = z.enum(['bronze', 'silver', 'gold', 'diamond', 'legend']);
+
+export const FriendRequestStatusSchema = z.enum(['pending', 'accepted', 'declined']);
+
+export const FriendshipRelationSchema = z.enum([
+  'self',
+  'friend',
+  'outgoing_pending',
+  'incoming_pending',
+  'none',
+]);
+
+export const PlayerTagSchema = z
+  .string()
+  .trim()
+  .transform((val) => val.replace(/^#+/, '').replace(/\s+/g, '').toUpperCase())
+  .refine((val) => /^[A-Z0-9]{4,10}$/.test(val), 'Player ID tag must be 4-10 letters or numbers');
+
+export const BoardThemeIdSchema = z.enum([
+  'classic_arcade',
+  'neon_arcade',
+  'paper_dabber',
+  'ocean_glass',
+  'amethyst_prism',
+  'inferno_clutch',
+  'retro_casino',
+  'cyber_gold',
+  'marble_royal',
+  'bot_matrix',
+]);
+
 export const AchievementIdSchema = z.enum([
   'first_win',
   'speed_demon',

@@ -4,6 +4,9 @@ import {
   DraftBoardAck,
   GameSelectNumberPayload,
   GameSendEmotePayload,
+  InviteDeclinePayload,
+  InviteReceivedPayload,
+  InviteSendPayload,
   QueueJoinAck,
   QueueJoinPayload,
   QueueLeavePayload,
@@ -20,6 +23,8 @@ import {
   SimpleAck,
 } from '@bingo/contracts';
 import { SERVER_URL } from '@/config/env';
+
+export type GameInvitePayload = InviteReceivedPayload;
 
 let socketInstance: Socket | null = null;
 
@@ -44,7 +49,9 @@ function emitWithAck<T>(event: string, payload: unknown, timeoutMs = 8000): Prom
     }
     socket.timeout(timeoutMs).emit(event, payload, (err: Error | null, res: T) => {
       if (err) {
-        reject(new Error(`Could not reach the game server at ${SERVER_URL}. Make sure it is running.`));
+        reject(
+          new Error(`Could not reach the game server at ${SERVER_URL}. Make sure it is running.`)
+        );
       } else {
         resolve(res);
       }
@@ -97,5 +104,14 @@ export const socketApi = {
   },
   leaveQueue(payload: QueueLeavePayload): Promise<SimpleAck> {
     return emitWithAck<SimpleAck>(SOCKET_EVENTS.QUEUE_LEAVE, payload);
+  },
+  registerPresence(playerId: string): void {
+    getSocket().emit(SOCKET_EVENTS.PRESENCE_REGISTER, { playerId });
+  },
+  sendInvite(payload: InviteSendPayload): Promise<RoomCreateAck> {
+    return emitWithAck<RoomCreateAck>(SOCKET_EVENTS.INVITE_SEND, payload);
+  },
+  declineInvite(payload: InviteDeclinePayload): void {
+    getSocket().emit(SOCKET_EVENTS.INVITE_DECLINE, payload);
   },
 };

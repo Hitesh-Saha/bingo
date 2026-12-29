@@ -206,6 +206,62 @@ export const PlayerConnectionChangedSchema = z.object({
   forfeitDeadlineAt: z.string().nullable().optional(),
 });
 
+export const PresenceRegisterPayloadSchema = z.object({
+  playerId: PlayerIdSchema,
+});
+
+export const PresenceUpdatedPayloadSchema = z.object({
+  playerId: PlayerIdSchema,
+  online: z.boolean(),
+});
+
+export const InviteSendPayloadSchema = z.object({
+  fromPlayerId: PlayerIdSchema,
+  fromPlayerName: PlayerNameSchema,
+  fromAvatarColor: z.string().optional(),
+  fromAvatarIcon: AvatarIconIdSchema.optional(),
+  toPlayerId: PlayerIdSchema,
+  kind: z.enum(['room', 'rematch']).default('room'),
+});
+
+export const InviteReceivedPayloadSchema = z.object({
+  roomId: RoomIdSchema,
+  fromPlayerId: PlayerIdSchema,
+  fromPlayerName: PlayerNameSchema,
+  fromAvatarColor: z.string(),
+  fromAvatarIcon: AvatarIconIdSchema.optional(),
+  kind: z.enum(['room', 'rematch']),
+  sentAt: z.string(),
+});
+
+export const InviteDeclinePayloadSchema = z.object({
+  roomId: RoomIdSchema,
+  fromPlayerId: PlayerIdSchema,
+  toPlayerId: PlayerIdSchema,
+  declinerName: PlayerNameSchema.optional(),
+});
+
+export const InviteDeclinedPayloadSchema = z.object({
+  roomId: RoomIdSchema,
+  declinerName: z.string(),
+});
+
+export const FriendRequestReceivedPayloadSchema = z.object({
+  requestId: z.string(),
+  fromPlayerId: PlayerIdSchema,
+  fromPlayerName: z.string(),
+  fromPlayerTag: z.string().optional(),
+  fromAvatarColor: z.string(),
+  sentAt: z.string(),
+});
+
+export const FriendRequestUpdatedPayloadSchema = z.object({
+  requestId: z.string(),
+  status: z.enum(['accepted', 'declined', 'cancelled']),
+  peerPlayerId: PlayerIdSchema,
+  peerPlayerName: z.string(),
+});
+
 export type RoomCreatePayload = z.infer<typeof RoomCreatePayloadSchema>;
 export type RoomJoinPayload = z.infer<typeof RoomJoinPayloadSchema>;
 export type RoomPlayerActionPayload = z.infer<typeof RoomPlayerActionSchema>;
@@ -229,3 +285,11 @@ export type RoomJoinAck = z.infer<typeof RoomJoinAckSchema>;
 export type DraftBoardAck = z.infer<typeof DraftBoardAckSchema>;
 export type SimpleAck = z.infer<typeof SimpleAckSchema>;
 export type PlayerConnectionChanged = z.infer<typeof PlayerConnectionChangedSchema>;
+export type PresenceRegisterPayload = z.infer<typeof PresenceRegisterPayloadSchema>;
+export type PresenceUpdatedPayload = z.infer<typeof PresenceUpdatedPayloadSchema>;
+export type InviteSendPayload = z.infer<typeof InviteSendPayloadSchema>;
+export type InviteReceivedPayload = z.infer<typeof InviteReceivedPayloadSchema>;
+export type InviteDeclinePayload = z.infer<typeof InviteDeclinePayloadSchema>;
+export type InviteDeclinedPayload = z.infer<typeof InviteDeclinedPayloadSchema>;
+export type FriendRequestReceivedPayload = z.infer<typeof FriendRequestReceivedPayloadSchema>;
+export type FriendRequestUpdatedPayload = z.infer<typeof FriendRequestUpdatedPayloadSchema>;

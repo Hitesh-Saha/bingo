@@ -9,7 +9,14 @@ import {
 } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 import { Board, GRID_SIZE, LineId, getLineCells } from '@bingo/contracts';
-import { COLORS, SHADOWS } from '@/theme/colors';
+import { useGameStore } from '@/store/useGameStore';
+import {
+  BOARD_THEMES,
+  BoardThemeDefinition,
+  BoardThemeId,
+  getEffectiveBoardTheme,
+} from '@/theme/boardThemes';
+import { SHADOWS } from '@/theme/colors';
 import { tapHaptic } from '@/utils/haptics';
 import { playSound } from '@/utils/sounds';
 
@@ -20,6 +27,7 @@ interface TileProps {
   isLastCalled: boolean;
   interactive: boolean;
   compact: boolean;
+  theme: BoardThemeDefinition;
   onPress: (num: number) => void;
 }
 
@@ -30,6 +38,7 @@ function GridTile({
   isLastCalled,
   interactive,
   compact,
+  theme,
   onPress,
 }: TileProps) {
   const scaleAnim = useRef(new Animated.Value(1)).current;
@@ -67,22 +76,22 @@ function GridTile({
   }, [crossed, scaleAnim, stampAnim]);
 
   const bg = inCompletedLine
-    ? COLORS.tileLineBg
+    ? theme.tileLineBg
     : crossed
-    ? COLORS.tileCrossedBg
-    : COLORS.tileIdleBg;
+    ? theme.tileCrossedBg
+    : theme.tileIdleBg;
 
   const lip = inCompletedLine
-    ? COLORS.tileLineLip
+    ? theme.tileLineLip
     : crossed
-    ? COLORS.tileCrossedLip
-    : COLORS.tileIdleLip;
+    ? theme.tileCrossedLip
+    : theme.tileIdleLip;
 
   const textColor = inCompletedLine
-    ? '#3D2200'
+    ? theme.tileLineText
     : crossed
-    ? '#FFFFFF'
-    : COLORS.textDark;
+    ? theme.tileCrossedText
+    : theme.tileIdleText;
 
   const handlePressIn = () => {
     if (!interactive || crossed) return;
@@ -147,17 +156,27 @@ function GridTile({
               backgroundColor: bg,
               borderRadius: radius,
               borderColor: isLastCalled
-                ? COLORS.tileLastRing
+                ? theme.tileLastRing
                 : inCompletedLine
-                ? '#FEF08A'
+                ? theme.tileLineBorder
                 : crossed
-                ? 'rgba(255,255,255,0.28)'
-                : 'rgba(255,255,255,0.9)',
+                ? theme.tileCrossedBorder
+                : theme.tileIdleBorder,
               borderWidth: isLastCalled ? (compact ? 2 : 3) : compact ? 1 : 1.5,
             },
           ]}
         >
-          {!crossed && <View style={[styles.tileGloss, { borderRadius: radius - 3 }]} />}
+          {!crossed && (
+            <View
+              style={[
+                styles.tileGloss,
+                {
+                  borderRadius: radius - 3,
+                  backgroundColor: `rgba(255,255,255,${theme.tileGlossOpacity})`,
+                },
+              ]}
+            />
+          )}
 
           <Text
             style={[
@@ -165,7 +184,13 @@ function GridTile({
               {
                 color: textColor,
                 fontSize: compact ? 12 : 21,
-                opacity: crossed && !inCompletedLine ? 0.55 : crossed ? 0.65 : 1,
+                opacity: crossed && theme.stampStyle === 'dab'
+                  ? 0.92
+                  : crossed && !inCompletedLine
+                  ? 0.55
+                  : crossed
+                  ? 0.65
+                  : 1,
               },
             ]}
           >
@@ -190,32 +215,51 @@ function GridTile({
                 },
               ]}
             >
-              <View
-                style={[
-                  styles.slash,
-                  {
-                    width: compact ? '72%' : '68%',
-                    height: compact ? 2 : 3.5,
+              {theme.stampStyle === 'dab' ? (
+                <View
+                  style={{
+                    width: '74%',
+                    height: '74%',
+                    borderRadius: 999,
                     backgroundColor: inCompletedLine
-                      ? 'rgba(120, 53, 15, 0.72)'
-                      : 'rgba(255, 255, 255, 0.9)',
-                    transform: [{ rotate: '45deg' }],
-                  },
-                ]}
-              />
-              <View
-                style={[
-                  styles.slash,
-                  {
-                    width: compact ? '72%' : '68%',
-                    height: compact ? 2 : 3.5,
-                    backgroundColor: inCompletedLine
-                      ? 'rgba(120, 53, 15, 0.72)'
-                      : 'rgba(255, 255, 255, 0.9)',
-                    transform: [{ rotate: '-45deg' }],
-                  },
-                ]}
-              />
+                      ? theme.stampLineColor
+                      : theme.stampColor,
+                    borderWidth: compact ? 1.5 : 2.5,
+                    borderColor: inCompletedLine
+                      ? theme.tileLineBorder
+                      : theme.tileCrossedBorder,
+                  }}
+                />
+              ) : (
+                <>
+                  <View
+                    style={[
+                      styles.slash,
+                      {
+                        width: compact ? '72%' : '68%',
+                        height: compact ? 2 : 3.5,
+                        backgroundColor: inCompletedLine
+                          ? theme.stampLineColor
+                          : theme.stampColor,
+                        transform: [{ rotate: '45deg' }],
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.slash,
+                      {
+                        width: compact ? '72%' : '68%',
+                        height: compact ? 2 : 3.5,
+                        backgroundColor: inCompletedLine
+                          ? theme.stampLineColor
+                          : theme.stampColor,
+                        transform: [{ rotate: '-45deg' }],
+                      },
+                    ]}
+                  />
+                </>
+              )}
             </Animated.View>
           )}
         </View>
@@ -232,6 +276,7 @@ interface BingoGridProps {
   interactive: boolean;
   onSelectNumber?: (num: number) => void;
   compact?: boolean;
+  themeId?: BoardThemeId;
 }
 
 export function BingoGrid({
@@ -242,7 +287,21 @@ export function BingoGrid({
   interactive,
   onSelectNumber,
   compact = false,
+  themeId,
 }: BingoGridProps) {
+  const selectedTheme = useGameStore((s) => s.boardTheme);
+  const unlockedBoardThemes = useGameStore((s) => s.unlockedBoardThemes);
+  const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
+  const isGuest = useGameStore((s) => s.isGuest);
+  const theme = themeId
+    ? BOARD_THEMES[themeId]
+    : getEffectiveBoardTheme(
+        selectedTheme,
+        unlockedAchievements,
+        isGuest,
+        unlockedBoardThemes
+      );
+
   const [gridSize, setGridSize] = useState<{ width: number; height: number } | null>(null);
   const gap = compact ? 4 : 8;
 
@@ -308,8 +367,12 @@ export function BingoGrid({
     <View
       style={[
         styles.boardFrame,
+        {
+          backgroundColor: theme.frameBg,
+          borderColor:
+            interactive && !compact ? theme.frameActiveBorder : theme.frameBorder,
+        },
         compact ? styles.boardFrameCompact : SHADOWS.panel,
-        interactive && !compact && styles.boardFrameActive,
       ]}
     >
       <View
@@ -327,6 +390,7 @@ export function BingoGrid({
                 isLastCalled={lastNumber === num}
                 interactive={interactive}
                 compact={compact}
+                theme={theme}
                 onPress={(selected) => onSelectNumber?.(selected)}
               />
             ))}
@@ -348,7 +412,7 @@ export function BingoGrid({
                   y1={seg.y1}
                   x2={seg.x2}
                   y2={seg.y2}
-                  stroke="rgba(255, 255, 255, 0.92)"
+                  stroke={theme.strikeOuter}
                   strokeWidth={outerStroke}
                   strokeLinecap="round"
                 />
@@ -357,7 +421,7 @@ export function BingoGrid({
                   y1={seg.y1}
                   x2={seg.x2}
                   y2={seg.y2}
-                  stroke="#FF2E4D"
+                  stroke={theme.strikeInner}
                   strokeWidth={innerStroke}
                   strokeLinecap="round"
                 />
@@ -372,11 +436,9 @@ export function BingoGrid({
 
 const styles = StyleSheet.create({
   boardFrame: {
-    backgroundColor: COLORS.panel,
     borderRadius: 22,
     padding: 10,
     borderWidth: 2,
-    borderColor: COLORS.panelBorder,
     width: '100%',
     maxWidth: 380,
     alignSelf: 'center',
@@ -387,9 +449,6 @@ const styles = StyleSheet.create({
   },
   gridInnerCompact: {
     gap: 4,
-  },
-  boardFrameActive: {
-    borderColor: COLORS.gold,
   },
   boardFrameCompact: {
     padding: 5,
@@ -429,7 +488,6 @@ const styles = StyleSheet.create({
     left: 3,
     right: 3,
     height: '38%',
-    backgroundColor: 'rgba(255,255,255,0.65)',
   },
   tileNumber: {
     fontWeight: '900',

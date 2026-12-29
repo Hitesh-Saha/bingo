@@ -3,6 +3,7 @@
     "target": "ES2020",
     "module": "CommonJS",
     "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
     "esModuleInterop": true,
     "strict": true,
     "skipLibCheck": true,
@@ -15,6 +16,8 @@
   },
   "include": [
     "tests/rn-shim.d.ts",
+    "src/theme/boardThemes.ts",
+    "src/utils/ranks.ts",
     "src/store/useGameStore.ts",
     "src/config/env.ts",
     "src/utils/haptics.ts",

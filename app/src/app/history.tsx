@@ -4,7 +4,6 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -13,7 +12,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { MatchRecord, PlayerStats, formatDuration } from '@bingo/contracts';
-import { AchievementsGrid } from '@/components/history/AchievementsGrid';
 import { GameBackdrop } from '@/components/ui/GameBackdrop';
 import { HistoryCard } from '@/components/history/HistoryCard';
 import { apiClient } from '@/services/api';
@@ -21,7 +19,7 @@ import { useGameStore } from '@/store/useGameStore';
 import { COLORS, SHADOWS } from '@/theme/colors';
 import { tapHaptic } from '@/utils/haptics';
 
-type FilterMode = 'all' | 'mine' | 'badges';
+type FilterMode = 'all' | 'mine';
 
 export default function HistoryScreen() {
   const router = useRouter();
@@ -157,13 +155,12 @@ export default function HistoryScreen() {
             </View>
           )}
 
-          {/* Filter Tabs (My Games & Badges hidden for guest users) */}
+          {/* Filter Tabs (My Games hidden for guest users) */}
           {!isGuest && (
             <View style={styles.tabs}>
               {([
                 { id: 'all', label: 'All Games' },
                 { id: 'mine', label: 'My Games' },
-                { id: 'badges', label: 'Badges' },
               ] as const).map((tab) => {
                 const active = filter === tab.id;
                 return (
@@ -184,7 +181,7 @@ export default function HistoryScreen() {
             </View>
           )}
 
-          {/* Match List / Achievements */}
+          {/* Match List */}
           {loading ? (
             <View style={styles.center}>
               <ActivityIndicator size="large" color={COLORS.gold} />
@@ -197,10 +194,6 @@ export default function HistoryScreen() {
                 <Text style={{ color: COLORS.gold, fontWeight: '800' }}>Dismiss</Text>
               </Pressable>
             </View>
-          ) : !isGuest && filter === 'badges' ? (
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <AchievementsGrid unlockedIds={stats?.achievements ?? []} />
-            </ScrollView>
           ) : (
             <FlatList
               data={matches}

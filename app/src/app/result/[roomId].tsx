@@ -10,6 +10,7 @@ import { GameBackdrop } from '@/components/ui/GameBackdrop';
 import { BingoGrid } from '@/components/game/BingoGrid';
 import { BingoHeader } from '@/components/game/BingoHeader';
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
+import { ShareMatchCard } from '@/components/result/ShareMatchCard';
 import { socketApi } from '@/services/socket';
 import { useGameStore } from '@/store/useGameStore';
 import { COLORS, SHADOWS } from '@/theme/colors';
@@ -23,6 +24,7 @@ export default function ResultScreen() {
   const playerId = useGameStore((s) => s.playerId);
   const room = useGameStore((s) => s.room);
   const finishedGame = useGameStore((s) => s.finishedGame);
+  const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
   const resetSession = useGameStore((s) => s.resetSession);
   const showToast = useGameStore((s) => s.showToast);
 
@@ -225,6 +227,11 @@ export default function ResultScreen() {
               loading={rematching}
               icon={<Ionicons name="refresh" size={20} color="#FFFFFF" />}
               onPress={handleRematch}
+            />
+            <ShareMatchCard
+              finishedGame={finishedGame}
+              myPlayerId={playerId}
+              unlockedBadgeIds={unlockedAchievements}
             />
             <View style={styles.secondaryRow}>
               <ArcadeButton

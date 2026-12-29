@@ -5,11 +5,15 @@ import {
   AvatarIconIdSchema,
   BingoNumberSchema,
   BoardSchema,
+  BoardThemeIdSchema,
   BotDifficultySchema,
+  FriendRequestStatusSchema,
+  FriendshipRelationSchema,
   GameModeSchema,
   LineIdSchema,
   PlayerIdSchema,
   PlayerNameSchema,
+  RankTierSchema,
   RoomIdSchema,
   TurnDurationSecondsSchema,
 } from './common.schema';
@@ -129,3 +133,85 @@ export const LeaderboardEntrySchema = z.object({
   fastestWinSeconds: z.number().int().min(0).nullable(),
 });
 export type LeaderboardEntry = z.infer<typeof LeaderboardEntrySchema>;
+
+export const RankedLeaderboardEntrySchema = LeaderboardEntrySchema.extend({
+  playerTag: z.string().optional(),
+  eloRating: z.number().int().min(0),
+  peakEloRating: z.number().int().min(0),
+  rankTier: RankTierSchema,
+  isOnline: z.boolean().optional(),
+});
+export type RankedLeaderboardEntry = z.infer<typeof RankedLeaderboardEntrySchema>;
+
+export const PlayerThemeProfileSchema = z.object({
+  playerId: z.string(),
+  selectedBoardTheme: BoardThemeIdSchema,
+  unlockedBoardThemes: z.array(BoardThemeIdSchema),
+  achievements: z.array(AchievementIdSchema),
+});
+export type PlayerThemeProfile = z.infer<typeof PlayerThemeProfileSchema>;
+
+export const PlayerFullProfileSchema = z.object({
+  playerId: z.string(),
+  playerTag: z.string().optional(),
+  stats: PlayerStatsSchema,
+  eloRating: z.number().int().min(0),
+  peakEloRating: z.number().int().min(0),
+  rankTier: RankTierSchema,
+  selectedBoardTheme: BoardThemeIdSchema,
+  unlockedBoardThemes: z.array(BoardThemeIdSchema),
+});
+export type PlayerFullProfile = z.infer<typeof PlayerFullProfileSchema>;
+
+export const SocialPlayerSummarySchema = z.object({
+  playerId: z.string(),
+  playerTag: z.string().optional(),
+  displayName: z.string(),
+  avatarColor: z.string(),
+  eloRating: z.number().int().min(0),
+  rankTier: RankTierSchema,
+  wins: z.number().int().min(0),
+  gamesPlayed: z.number().int().min(0),
+  isFriend: z.boolean(),
+  isOnline: z.boolean().optional(),
+  lastPlayedAt: z.string().nullable().optional(),
+});
+export type SocialPlayerSummary = z.infer<typeof SocialPlayerSummarySchema>;
+
+export const FriendRequestRecordSchema = z.object({
+  id: z.string(),
+  senderId: z.string(),
+  receiverId: z.string(),
+  status: FriendRequestStatusSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  peer: SocialPlayerSummarySchema,
+});
+export type FriendRequestRecord = z.infer<typeof FriendRequestRecordSchema>;
+
+export const SocialGraphSchema = z.object({
+  friends: z.array(SocialPlayerSummarySchema),
+  recentOpponents: z.array(SocialPlayerSummarySchema),
+  incomingRequests: z.array(FriendRequestRecordSchema).default([]),
+  outgoingRequests: z.array(FriendRequestRecordSchema).default([]),
+});
+export type SocialGraph = z.infer<typeof SocialGraphSchema>;
+
+export const PlayerCardSchema = z.object({
+  playerId: z.string(),
+  playerTag: z.string(),
+  displayName: z.string(),
+  avatarColor: z.string(),
+  isGuest: z.boolean(),
+  isBot: z.boolean(),
+  isOnline: z.boolean(),
+  stats: PlayerStatsSchema,
+  eloRating: z.number().int().min(0),
+  peakEloRating: z.number().int().min(0),
+  rankTier: RankTierSchema,
+  selectedBoardTheme: BoardThemeIdSchema,
+  unlockedBoardThemes: z.array(BoardThemeIdSchema),
+  friendshipStatus: FriendshipRelationSchema,
+  pendingRequestId: z.string().nullable().default(null),
+});
+export type PlayerCard = z.infer<typeof PlayerCardSchema>;

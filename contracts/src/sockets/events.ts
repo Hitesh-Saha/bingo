@@ -15,6 +15,9 @@ export const SOCKET_EVENTS = {
   BOT_CREATE: 'bot:create',
   QUEUE_JOIN: 'queue:join',
   QUEUE_LEAVE: 'queue:leave',
+  PRESENCE_REGISTER: 'presence:register',
+  INVITE_SEND: 'invite:send',
+  INVITE_DECLINE: 'invite:decline',
 
   // Server -> Client
   ROOM_UPDATED: 'room:updated',
@@ -27,5 +30,10 @@ export const SOCKET_EVENTS = {
   QUEUE_MATCHED: 'queue:matched',
   QUEUE_MATCH_CANCELLED: 'queue:matchCancelled',
   PLAYER_CONNECTION_CHANGED: 'player:connectionChanged',
+  PRESENCE_UPDATED: 'presence:updated',
+  INVITE_RECEIVED: 'invite:received',
+  INVITE_DECLINED: 'invite:declined',
+  FRIEND_REQUEST_RECEIVED: 'friend:requestReceived',
+  FRIEND_REQUEST_UPDATED: 'friend:requestUpdated',
   ERROR_EVENT: 'error:event',
 } as const;

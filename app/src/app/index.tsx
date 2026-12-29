@@ -23,6 +23,7 @@ import { QrScannerModal } from '@/components/lobby/QrScannerModal';
 import { ArcadeButton } from '@/components/ui/ArcadeButton';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import { GameBackdrop } from '@/components/ui/GameBackdrop';
+import { RankBadge } from '@/components/ui/RankBadge';
 import { socketApi } from '@/services/socket';
 import { useGameStore } from '@/store/useGameStore';
 import { BINGO_TILE_PALETTE, COLORS, SHADOWS } from '@/theme/colors';
@@ -41,6 +42,7 @@ export default function HomeScreen() {
   const storedName = useGameStore((s) => s.playerName);
   const storedColor = useGameStore((s) => s.avatarColor);
   const storedIcon = useGameStore((s) => s.avatarIcon);
+  const eloRating = useGameStore((s) => s.eloRating);
   const socketConnected = useGameStore((s) => s.socketConnected);
   const setRoom = useGameStore((s) => s.setRoom);
   const setDraftBoard = useGameStore((s) => s.setDraftBoard);
@@ -245,8 +247,13 @@ export default function HomeScreen() {
     </View>
   );
 
+  // Hold the dark backdrop until persisted identity hydrates to prevent Home -> Welcome flash
+  if (!hydrated) {
+    return <GameBackdrop>{null}</GameBackdrop>;
+  }
+
   // Initial Login / Play as Guest choice screen
-  if (hydrated && !authChoiceMade && !authUser) {
+  if (!authChoiceMade && !authUser) {
     return (
       <GameBackdrop>
         <SafeAreaView style={styles.safe}>
@@ -353,9 +360,26 @@ export default function HomeScreen() {
           {/* Arcade B-I-N-G-O Logo */}
           {renderLogo()}
 
-          {/* Read-only Player Profile Card */}
-          <View style={[styles.profileCard, SHADOWS.panel]}>
-            <AvatarBadge name={displayName} color={storedColor} size={50} />
+          {/* Unified Player Profile & Hub Card */}
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              router.push('/profile');
+            }}
+            style={({ pressed }) => [
+              styles.profileCard,
+              SHADOWS.panel,
+              pressed && styles.profileCardPressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Open profile hub"
+          >
+            <AvatarBadge
+              name={displayName}
+              color={storedColor}
+              icon={storedIcon}
+              size={50}
+            />
             <View style={styles.profileInfo}>
               <Text style={styles.profileName} numberOfLines={1}>
                 {displayName}
@@ -371,12 +395,17 @@ export default function HomeScreen() {
                     styles.profileMetaText,
                     !isGuest && { color: COLORS.emeraldBright },
                   ]}
+                  numberOfLines={1}
                 >
-                  {isGuest ? 'Guest Profile' : 'Synced Account'}
+                  {isGuest ? 'Guest' : 'Synced'} • Boards, Badges & Friends
                 </Text>
               </View>
             </View>
-          </View>
+            <View style={styles.profileCardRight}>
+              <RankBadge eloRating={eloRating} compact />
+              <Ionicons name="chevron-forward" size={18} color={COLORS.gold} />
+            </View>
+          </Pressable>
 
           {/* Main Action Buttons */}
           <View style={styles.actionsWrap}>
@@ -699,9 +728,18 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: COLORS.panelBorder,
   },
+  profileCardPressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.99 }],
+  },
   profileInfo: {
     flex: 1,
-    gap: 2,
+    gap: 3,
+  },
+  profileCardRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   profileName: {
     color: COLORS.textPrimary,
@@ -715,8 +753,9 @@ const styles = StyleSheet.create({
   },
   profileMetaText: {
     color: COLORS.textMuted,
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '700',
+    flexShrink: 1,
   },
   errorBox: {
     flexDirection: 'row',

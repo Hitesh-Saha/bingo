@@ -124,6 +124,57 @@ describe('InMemoryMatchRepository & MatchService', () => {
       async getLeaderboard() {
         return [];
       },
+      async getPlayerThemes() {
+        return {
+          selectedBoardTheme: 'classic_arcade',
+          unlockedBoardThemes: ['classic_arcade', 'neon_arcade'],
+        };
+      },
+      async savePlayerThemes() {
+        return {
+          selectedBoardTheme: 'classic_arcade',
+          unlockedBoardThemes: ['classic_arcade', 'neon_arcade'],
+        };
+      },
+      async getRankedLeaderboard() {
+        return [];
+      },
+      async getPlayerRating() {
+        return { eloRating: 1000, peakEloRating: 1000, rankTier: 'bronze' };
+      },
+      async getOrAssignPlayerTag() {
+        return 'TEST01';
+      },
+      async findPlayerByTag() {
+        return null;
+      },
+      async getPlayerRecord() {
+        return null;
+      },
+      async getPushToken() {
+        return null;
+      },
+      async savePushToken() {},
+      async getFriendIds() {
+        return [];
+      },
+      async addFriend() {},
+      async removeFriend() {},
+      async listFriendRequests() {
+        return [];
+      },
+      async createOrUpdateFriendRequest() {
+        throw new Error('not implemented');
+      },
+      async respondFriendRequest() {
+        return null;
+      },
+      async cancelFriendRequest() {
+        return null;
+      },
+      async getPlayerSocialSummaries() {
+        return new Map();
+      },
       async close() {
         closeCalled = true;
       },

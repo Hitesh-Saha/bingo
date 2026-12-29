@@ -1,0 +1,2 @@
+ALTER TABLE "players" ADD COLUMN "selected_board_theme" text DEFAULT 'classic_arcade' NOT NULL;--> statement-breakpoint
+ALTER TABLE "players" ADD COLUMN "unlocked_board_themes" jsonb DEFAULT '["classic_arcade","neon_arcade"]'::jsonb NOT NULL;

@@ -15,6 +15,34 @@
       "when": 1797782575201,
       "tag": "0001_marvelous_umar",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798542653169,
+      "tag": "0002_clumsy_sunfire",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798544625771,
+      "tag": "0003_jazzy_gwen_stacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798553319833,
+      "tag": "0004_flaky_leo",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798554694821,
+      "tag": "0005_easy_punisher",
+      "breakpoints": true
     }
   ]
 }

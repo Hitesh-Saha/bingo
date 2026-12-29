@@ -1,8 +1,11 @@
 import http from 'node:http';
+import { Server } from 'socket.io';
+import { SOCKET_EVENTS } from '@bingo/contracts';
 import { createApp } from './app';
 import { SERVER_CONSTANTS, env } from './config/env';
 import { createMatchRepository } from './repositories';
 import { MatchService } from './services/match.service';
+import { PresenceService } from './services/presence.service';
 import { RoomService } from './services/room.service';
 import { createSocketServer } from './sockets';
 import { logger } from './utils/logger';
@@ -10,10 +13,27 @@ import { logger } from './utils/logger';
 const matchRepository = createMatchRepository();
 const matchService = new MatchService(matchRepository);
 const roomService = new RoomService(matchService);
+const presenceService = new PresenceService();
 
-const app = createApp(matchService, roomService);
+let ioRef: Server | null = null;
+const socialNotifier = {
+  onFriendRequestReceived: (toPlayerId: string, payload: unknown) => {
+    if (!ioRef) return;
+    for (const sid of presenceService.getSocketIds(toPlayerId)) {
+      ioRef.to(sid).emit(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, payload);
+    }
+  },
+  onFriendRequestUpdated: (toPlayerId: string, payload: unknown) => {
+    if (!ioRef) return;
+    for (const sid of presenceService.getSocketIds(toPlayerId)) {
+      ioRef.to(sid).emit(SOCKET_EVENTS.FRIEND_REQUEST_UPDATED, payload);
+    }
+  },
+};
+
+const app = createApp(matchService, roomService, presenceService, socialNotifier);
 const httpServer = http.createServer(app);
-createSocketServer(httpServer, roomService);
+ioRef = createSocketServer(httpServer, roomService, { presenceService, matchService });
 
 const cleanupInterval = setInterval(() => {
   roomService.cleanupStaleRooms();

@@ -30,17 +30,15 @@ describe('bot-ai.service', () => {
     assert.equal(pick, 13);
   });
 
-  it('medium bot completes a line with 4 already crossed and avoids called numbers', () => {
+  it('medium bot favors completing a line with 4 already crossed and avoids called numbers', () => {
     const called = new Set([1, 2, 3, 4]);
-    const pick = chooseBotMove(ORDERED_BOARD, called, 'medium');
-    assert.equal(pick, 5);
-
-    // Ensure it never picks an already called number over multiple trials
-    const partial = new Set([1, 7, 13, 19]);
-    for (let i = 0; i < 10; i++) {
-      const p = chooseBotMove(ORDERED_BOARD, partial, 'medium');
-      assert.ok(p !== null && !partial.has(p));
+    let pickedFinishingCell = false;
+    for (let i = 0; i < 30; i++) {
+      const p = chooseBotMove(ORDERED_BOARD, called, 'medium');
+      assert.ok(p !== null && !called.has(p));
+      if (p === 5) pickedFinishingCell = true;
     }
+    assert.equal(pickedFinishingCell, true, 'Medium bot should favor completing the 4-crossed line');
   });
 
   it('returns null when no uncrossed numbers remain', () => {

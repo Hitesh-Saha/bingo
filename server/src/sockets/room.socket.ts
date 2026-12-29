@@ -1,9 +1,13 @@
 import { Server, Socket } from 'socket.io';
 import {
   BotCreatePayloadSchema,
+  DEFAULT_ELO_RATING,
   DraftBoardAck,
   GameSelectNumberPayloadSchema,
   GameSendEmotePayloadSchema,
+  InviteDeclinePayloadSchema,
+  InviteSendPayloadSchema,
+  PresenceRegisterPayloadSchema,
   QueueJoinAck,
   QueueJoinPayloadSchema,
   QueueLeavePayloadSchema,
@@ -19,7 +23,10 @@ import {
   SOCKET_EVENTS,
   SimpleAck,
 } from '@bingo/contracts';
+import { MatchService } from '../services/match.service';
 import { MatchmakingService } from '../services/matchmaking.service';
+import { PresenceService } from '../services/presence.service';
+import { sendExpoPushNotification } from '../services/push.service';
 import { MoveOutcome, PendingOpponentRef, RoomService } from '../services/room.service';
 
 function handleCancelledQuickPlay(
@@ -85,8 +92,116 @@ export function registerRoomSocketHandlers(
   io: Server,
   socket: Socket,
   roomService: RoomService,
-  matchmakingService: MatchmakingService
+  matchmakingService: MatchmakingService,
+  presenceService: PresenceService = new PresenceService(),
+  matchService?: MatchService
 ): void {
+  socket.on(SOCKET_EVENTS.PRESENCE_REGISTER, (rawPayload: unknown) => {
+    const parsed = PresenceRegisterPayloadSchema.safeParse(rawPayload);
+    if (!parsed.success) return;
+    const { becameOnline } = presenceService.register(parsed.data.playerId, socket.id);
+    if (becameOnline) {
+      io.emit(SOCKET_EVENTS.PRESENCE_UPDATED, {
+        playerId: parsed.data.playerId,
+        online: true,
+      });
+    }
+  });
+
+  socket.on(
+    SOCKET_EVENTS.INVITE_SEND,
+    async (
+      rawPayload: unknown,
+      ack?: (res: RoomCreateAck) => void
+    ) => {
+      const parsed = InviteSendPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        ack?.({
+          ok: false,
+          error: {
+            code: 'INVALID_PAYLOAD',
+            message: parsed.error.issues[0]?.message ?? 'Invalid invite payload.',
+          },
+        });
+        return;
+      }
+
+      const data = parsed.data;
+      if (data.fromPlayerId === data.toPlayerId) {
+        ack?.({
+          ok: false,
+          error: { code: 'SELF_INVITE', message: 'You cannot invite yourself.' },
+        });
+        return;
+      }
+
+      const created = roomService.createRoom({
+        socketId: socket.id,
+        playerId: data.fromPlayerId,
+        playerName: data.fromPlayerName,
+        avatarColor: data.fromAvatarColor,
+        avatarIcon: data.fromAvatarIcon,
+      });
+
+      socket.join(created.roomId);
+      ack?.({
+        ok: true,
+        roomId: created.roomId,
+        room: created.room,
+        draftBoard: created.draftBoard,
+      });
+      socket.emit(SOCKET_EVENTS.ROOM_UPDATED, created.room);
+      socket.emit(SOCKET_EVENTS.ROOM_DRAFT_BOARD, created.draftBoard);
+
+      const invitePayload = {
+        roomId: created.roomId,
+        fromPlayerId: data.fromPlayerId,
+        fromPlayerName: data.fromPlayerName,
+        fromAvatarColor: created.room.players[0].avatarColor,
+        fromAvatarIcon: created.room.players[0].avatarIcon,
+        kind: data.kind,
+        sentAt: new Date().toISOString(),
+      };
+
+      const targetSocketIds = presenceService.getSocketIds(data.toPlayerId);
+      for (const sid of targetSocketIds) {
+        io.to(sid).emit(SOCKET_EVENTS.INVITE_RECEIVED, invitePayload);
+      }
+
+      // Send Expo push notification (always attempt if token exists so backgrounded phones alert!)
+      if (matchService) {
+        const token = await matchService.getPushToken(data.toPlayerId).catch(() => null);
+        if (token) {
+          void sendExpoPushNotification({
+            to: token,
+            title: data.kind === 'rematch' ? 'BINGO Rematch Challenge!' : 'BINGO Room Invite!',
+            body:
+              data.kind === 'rematch'
+                ? `${data.fromPlayerName} challenged you to a rematch!`
+                : `${data.fromPlayerName} invited you to join room ${created.roomId}.`,
+            data: {
+              type: 'game_invite',
+              roomId: created.roomId,
+              fromPlayerId: data.fromPlayerId,
+              kind: data.kind,
+            },
+          });
+        }
+      }
+    }
+  );
+
+  socket.on(SOCKET_EVENTS.INVITE_DECLINE, (rawPayload: unknown) => {
+    const parsed = InviteDeclinePayloadSchema.safeParse(rawPayload);
+    if (!parsed.success) return;
+    const targetSocketIds = presenceService.getSocketIds(parsed.data.toPlayerId);
+    for (const sid of targetSocketIds) {
+      io.to(sid).emit(SOCKET_EVENTS.INVITE_DECLINED, {
+        roomId: parsed.data.roomId,
+        declinerName: parsed.data.declinerName ?? 'Your friend',
+      });
+    }
+  });
   socket.on(
     SOCKET_EVENTS.ROOM_CREATE,
     (rawPayload: unknown, ack?: (res: RoomCreateAck) => void) => {
@@ -440,7 +555,7 @@ export function registerRoomSocketHandlers(
 
   socket.on(
     SOCKET_EVENTS.QUEUE_JOIN,
-    (rawPayload: unknown, ack?: (res: QueueJoinAck) => void) => {
+    async (rawPayload: unknown, ack?: (res: QueueJoinAck) => void) => {
       const parsed = QueueJoinPayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
         const error = {
@@ -451,12 +566,19 @@ export function registerRoomSocketHandlers(
         return;
       }
 
+      const rating = matchService
+        ? await matchService
+            .getPlayerRating(parsed.data.playerId)
+            .catch(() => ({ eloRating: DEFAULT_ELO_RATING }))
+        : { eloRating: DEFAULT_ELO_RATING };
+
       const opponent = matchmakingService.enqueue({
         socketId: socket.id,
         playerId: parsed.data.playerId,
         playerName: parsed.data.playerName,
         avatarColor: parsed.data.avatarColor,
         avatarIcon: parsed.data.avatarIcon,
+        eloRating: rating.eloRating,
       });
 
       if (!opponent) {
@@ -536,6 +658,14 @@ export function registerRoomSocketHandlers(
   );
 
   socket.on('disconnect', () => {
+    const leftPresence = presenceService.unregister(socket.id);
+    if (leftPresence?.wentOffline) {
+      io.emit(SOCKET_EVENTS.PRESENCE_UPDATED, {
+        playerId: leftPresence.playerId,
+        online: false,
+      });
+    }
+
     matchmakingService.removeBySocketId(socket.id);
     const detached = roomService.detachSocket(socket.id);
     if (detached) {

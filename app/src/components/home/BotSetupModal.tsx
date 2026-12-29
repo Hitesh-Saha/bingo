@@ -9,6 +9,7 @@ import {
   TURN_DURATION_OPTIONS,
   TurnDurationSeconds,
 } from '@bingo/contracts';
+import { BoardThemeChipButton, BoardThemeModal } from '@/components/settings/BoardThemeModal';
 import { ArcadeButton } from '@/components/ui/ArcadeButton';
 import { COLORS, SHADOWS } from '@/theme/colors';
 import { tapHaptic } from '@/utils/haptics';
@@ -30,6 +31,7 @@ export function BotSetupModal({
   const [turnDuration, setTurnDuration] = useState<TurnDurationSeconds>(
     DEFAULT_TURN_DURATION_SECONDS
   );
+  const [themeOpen, setThemeOpen] = useState(false);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -107,6 +109,8 @@ export function BotSetupModal({
             </View>
           </View>
 
+          <BoardThemeChipButton onPress={() => setThemeOpen(true)} />
+
           <ArcadeButton
             label="Start Practice Match"
             variant="emerald"
@@ -116,6 +120,8 @@ export function BotSetupModal({
           />
         </View>
       </View>
+
+      <BoardThemeModal visible={themeOpen} onClose={() => setThemeOpen(false)} />
     </Modal>
   );
 }

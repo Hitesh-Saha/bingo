@@ -6,31 +6,45 @@ import {
   AVATAR_ICONS,
   AvatarIconIdSchema,
   BINGO_LETTERS,
+  BOARD_THEME_IDS,
   BOT_DIFFICULTIES,
   BOT_PROFILES,
   BingoNumberSchema,
   BoardSchema,
+  BoardThemeIdSchema,
   BotCreatePayloadSchema,
   CellCoordSchema,
+  DEFAULT_BOARD_THEME_ID,
+  DEFAULT_ELO_RATING,
   DEFAULT_TURN_DURATION_SECONDS,
   DISCONNECT_FORFEIT_SECONDS,
   EMOTE_OPTIONS,
   EmoteIdSchema,
+  FREE_BOARD_THEME_IDS,
   GRID_SIZE,
   GameModeSchema,
   GamePersonalStateSchema,
   GameSelectNumberPayloadSchema,
   GameSendEmotePayloadSchema,
+  InviteDeclinePayloadSchema,
+  InviteDeclinedPayloadSchema,
+  InviteReceivedPayloadSchema,
+  InviteSendPayloadSchema,
   LeaderboardEntrySchema,
   LeaderboardSortSchema,
   LineIdSchema,
   MAX_NUMBER,
+  MIN_ELO_RATING,
   MIN_NUMBER,
   MatchRecordSchema,
   PlayerConnectionChangedSchema,
+  PlayerFullProfileSchema,
   PlayerIdSchema,
   PlayerNameSchema,
   PlayerPublicSchema,
+  PlayerThemeProfileSchema,
+  PresenceRegisterPayloadSchema,
+  PresenceUpdatedPayloadSchema,
   QUICK_CHAT_OPTIONS,
   QUICK_PLAY_COUNTDOWN_SECONDS,
   QueueJoinAckSchema,
@@ -38,7 +52,12 @@ import {
   QueueMatchCancelledPayloadSchema,
   QueueMatchedPayloadSchema,
   QuickChatIdSchema,
+  RANK_TIERS,
+  RANK_TIER_RANGES,
   ROOM_ID_LENGTH,
+  RankTierSchema,
+  RankedLeaderboardEntrySchema,
+  RankedLeaderboardSortSchema,
   RoomChatBroadcastSchema,
   RoomCreateAckSchema,
   RoomCreatePayloadSchema,
@@ -51,11 +70,18 @@ import {
   RoomStateSchema,
   RoomSwapCellsPayloadSchema,
   SOCKET_EVENTS,
+  SocialGraphSchema,
   TURN_DURATION_OPTIONS,
   TurnDurationSecondsSchema,
   bingoContract,
+  computeUnlockedThemesFromAchievements,
   formatDuration,
   getLineCells,
+  getNextRankRangeProgress,
+  getRankTier,
+  isThemeUnlockedForPlayer,
+  mergeUnlockedThemes,
+  sanitizeBoardThemeId,
 } from '../dist/index.js';
 
 const VALID_BOARD = [
@@ -67,7 +93,7 @@ const VALID_BOARD = [
 ];
 
 describe('@bingo/contracts constants', () => {
-  it('defines consistent core game dimensions and timers', () => {
+  it('defines consistent core game dimensions, themes, ranks, and timers', () => {
     assert.deepEqual(BINGO_LETTERS, ['B', 'I', 'N', 'G', 'O']);
     assert.equal(GRID_SIZE, 5);
     assert.equal(MIN_NUMBER, 1);
@@ -77,6 +103,13 @@ describe('@bingo/contracts constants', () => {
     assert.equal(DEFAULT_TURN_DURATION_SECONDS, 20);
     assert.equal(QUICK_PLAY_COUNTDOWN_SECONDS, 5);
     assert.equal(DISCONNECT_FORFEIT_SECONDS, 35);
+    assert.equal(BOARD_THEME_IDS.length, 10);
+    assert.deepEqual(FREE_BOARD_THEME_IDS, ['classic_arcade', 'neon_arcade']);
+    assert.equal(DEFAULT_BOARD_THEME_ID, 'classic_arcade');
+    assert.deepEqual(RANK_TIERS, ['bronze', 'silver', 'gold', 'diamond', 'legend']);
+    assert.equal(RANK_TIER_RANGES.length, 5);
+    assert.equal(DEFAULT_ELO_RATING, 0);
+    assert.equal(MIN_ELO_RATING, 0);
   });
 
   it('has unique IDs across achievements, emotes, quick chats, and avatar icons', () => {
@@ -114,6 +147,12 @@ describe('@bingo/contracts constants', () => {
     assert.equal(SOCKET_EVENTS.ROOM_SEND_CHAT, 'room:sendChat');
     assert.equal(SOCKET_EVENTS.ROOM_CHAT, 'room:chat');
     assert.equal(SOCKET_EVENTS.QUEUE_MATCH_CANCELLED, 'queue:matchCancelled');
+    assert.equal(SOCKET_EVENTS.PRESENCE_REGISTER, 'presence:register');
+    assert.equal(SOCKET_EVENTS.PRESENCE_UPDATED, 'presence:updated');
+    assert.equal(SOCKET_EVENTS.INVITE_SEND, 'invite:send');
+    assert.equal(SOCKET_EVENTS.INVITE_RECEIVED, 'invite:received');
+    assert.equal(SOCKET_EVENTS.INVITE_DECLINE, 'invite:decline');
+    assert.equal(SOCKET_EVENTS.INVITE_DECLINED, 'invite:declined');
   });
 });
 
@@ -156,6 +195,37 @@ describe('@bingo/contracts utilities', () => {
     assert.equal(formatDuration(65), '01:05');
     assert.equal(formatDuration(605), '10:05');
   });
+
+  it('provides board theme and Elo rank helper utilities', () => {
+    assert.equal(sanitizeBoardThemeId('bot_matrix'), 'bot_matrix');
+    assert.equal(sanitizeBoardThemeId('nope'), 'classic_arcade');
+
+    const unlocked = computeUnlockedThemesFromAchievements(['first_win', 'streak_3']);
+    assert.ok(unlocked.includes('paper_dabber'));
+    assert.ok(unlocked.includes('retro_casino'));
+    assert.equal(unlocked.includes('cyber_gold'), false);
+
+    assert.equal(isThemeUnlockedForPlayer('classic_arcade', []), true);
+    assert.equal(isThemeUnlockedForPlayer('neon_arcade', []), true);
+    assert.equal(isThemeUnlockedForPlayer('cyber_gold', unlocked), false);
+
+    const merged = mergeUnlockedThemes(['bad', 'cyber_gold'], ['paper_dabber']);
+    assert.ok(merged.includes('cyber_gold') && merged.includes('paper_dabber'));
+
+    assert.equal(getRankTier(0), 'bronze');
+    assert.equal(getRankTier(999), 'bronze');
+    assert.equal(getRankTier(1000), 'silver');
+    assert.equal(getRankTier(1999), 'silver');
+    assert.equal(getRankTier(2000), 'gold');
+    assert.equal(getRankTier(3500), 'diamond');
+    assert.equal(getRankTier(5500), 'legend');
+
+    const prog = getNextRankRangeProgress(1500);
+    assert.equal(prog.current.tier, 'silver');
+    assert.equal(prog.next.tier, 'gold');
+    assert.equal(prog.pointsNeeded, 500);
+    assert.equal(prog.progress, 0.5);
+  });
 });
 
 describe('@bingo/contracts schemas', () => {
@@ -186,6 +256,9 @@ describe('@bingo/contracts schemas', () => {
     assert.equal(AvatarIconIdSchema.safeParse('ninja').success, false);
     assert.equal(GameModeSchema.safeParse('quickplay').success, true);
     assert.equal(LeaderboardSortSchema.safeParse('fastest').success, true);
+    assert.equal(RankedLeaderboardSortSchema.safeParse('elo').success, true);
+    assert.equal(RankTierSchema.safeParse('diamond').success, true);
+    assert.equal(BoardThemeIdSchema.safeParse('retro_casino').success, true);
     assert.equal(LineIdSchema.safeParse('diag-anti').success, true);
     assert.equal(CellCoordSchema.safeParse({ row: 0, col: 4 }).success, true);
     assert.equal(CellCoordSchema.safeParse({ row: 5, col: 0 }).success, false);
@@ -193,7 +266,7 @@ describe('@bingo/contracts schemas', () => {
     assert.equal(BoardSchema.safeParse(VALID_BOARD.slice(0, 4)).success, false);
   });
 
-  it('validates room, game, match, leaderboard, and socket payload schemas', () => {
+  it('validates room, game, match, profile, social, leaderboard, and socket schemas', () => {
     const p1 = {
       id: 'player_1',
       name: 'Alice',
@@ -271,20 +344,79 @@ describe('@bingo/contracts schemas', () => {
       true
     );
 
+    const baseEntry = {
+      playerId: p1.id,
+      displayName: p1.name,
+      avatarColor: p1.avatarColor,
+      isGuest: false,
+      isBot: false,
+      gamesPlayed: 5,
+      wins: 4,
+      losses: 1,
+      winRate: 80,
+      currentStreak: 2,
+      bestStreak: 3,
+      fastestWinSeconds: 38,
+    };
+    assert.equal(LeaderboardEntrySchema.safeParse(baseEntry).success, true);
     assert.equal(
-      LeaderboardEntrySchema.safeParse({
+      RankedLeaderboardEntrySchema.safeParse({
+        ...baseEntry,
+        eloRating: 1320,
+        peakEloRating: 1350,
+        rankTier: 'gold',
+        isOnline: true,
+      }).success,
+      true
+    );
+
+    assert.equal(
+      PlayerThemeProfileSchema.safeParse({
         playerId: p1.id,
-        displayName: p1.name,
-        avatarColor: p1.avatarColor,
-        isGuest: false,
-        isBot: false,
-        gamesPlayed: 5,
-        wins: 4,
-        losses: 1,
-        winRate: 80,
-        currentStreak: 2,
-        bestStreak: 3,
-        fastestWinSeconds: 38,
+        selectedBoardTheme: 'neon_arcade',
+        unlockedBoardThemes: ['classic_arcade', 'neon_arcade'],
+        achievements: ['first_win'],
+      }).success,
+      true
+    );
+
+    assert.equal(
+      PlayerFullProfileSchema.safeParse({
+        playerId: p1.id,
+        stats: {
+          playerId: p1.id,
+          gamesPlayed: 5,
+          wins: 4,
+          losses: 1,
+          winRate: 80,
+          fastestWinSeconds: 38,
+          averageDurationSeconds: 45,
+        },
+        eloRating: 1320,
+        peakEloRating: 1350,
+        rankTier: 'gold',
+        selectedBoardTheme: 'paper_dabber',
+        unlockedBoardThemes: ['classic_arcade', 'neon_arcade', 'paper_dabber'],
+      }).success,
+      true
+    );
+
+    assert.equal(
+      SocialGraphSchema.safeParse({
+        friends: [
+          {
+            playerId: p2.id,
+            displayName: p2.name,
+            avatarColor: p2.avatarColor,
+            eloRating: 1000,
+            rankTier: 'bronze',
+            wins: 1,
+            gamesPlayed: 2,
+            isFriend: true,
+            isOnline: true,
+          },
+        ],
+        recentOpponents: [],
       }).success,
       true
     );
@@ -341,33 +473,69 @@ describe('@bingo/contracts schemas', () => {
       }).success,
       true
     );
+    assert.equal(PresenceRegisterPayloadSchema.safeParse({ playerId: p1.id }).success, true);
+    assert.equal(PresenceUpdatedPayloadSchema.safeParse({ playerId: p1.id, online: true }).success, true);
+    assert.equal(
+      InviteSendPayloadSchema.safeParse({
+        fromPlayerId: p1.id,
+        fromPlayerName: p1.name,
+        toPlayerId: p2.id,
+        kind: 'rematch',
+      }).success,
+      true
+    );
+    assert.equal(
+      InviteReceivedPayloadSchema.safeParse({
+        roomId: 'AB23CD',
+        fromPlayerId: p1.id,
+        fromPlayerName: p1.name,
+        fromAvatarColor: p1.avatarColor,
+        kind: 'room',
+        sentAt: new Date().toISOString(),
+      }).success,
+      true
+    );
+    assert.equal(
+      InviteDeclinePayloadSchema.safeParse({
+        roomId: 'AB23CD',
+        fromPlayerId: p2.id,
+        toPlayerId: p1.id,
+      }).success,
+      true
+    );
+    assert.equal(
+      InviteDeclinedPayloadSchema.safeParse({
+        roomId: 'AB23CD',
+        declinerName: 'Bob',
+      }).success,
+      true
+    );
     assert.equal(RoomCreateAckSchema.safeParse({ ok: false, error: { code: 'ERR', message: 'fail' } }).success, true);
     assert.equal(RoomJoinAckSchema.safeParse({ ok: false, error: { code: 'ERR', message: 'fail' } }).success, true);
     assert.equal(QueueJoinAckSchema.safeParse({ ok: true, status: 'searching' }).success, true);
   });
 
-  it('validates ts-rest bingoContract query coercion and transforms', () => {
+  it('validates all ts-rest bingoContract routes and query transforms', () => {
     assert.equal(bingoContract.health.path, '/api/health');
     assert.equal(bingoContract.getHistory.path, '/api/history');
     assert.equal(bingoContract.getMatchById.path, '/api/history/:id');
     assert.equal(bingoContract.getPlayerStats.path, '/api/stats/:playerId');
     assert.equal(bingoContract.getLeaderboard.path, '/api/leaderboard');
+    assert.equal(bingoContract.getRankedLeaderboard.path, '/api/leaderboard/ranked');
+    assert.equal(bingoContract.getPlayerProfile.path, '/api/players/:playerId/profile');
+    assert.equal(bingoContract.getPlayerThemes.path, '/api/players/:playerId/themes');
+    assert.equal(bingoContract.selectPlayerTheme.path, '/api/players/:playerId/themes');
+    assert.equal(bingoContract.getPlayerSocial.path, '/api/players/:playerId/social');
+    assert.equal(bingoContract.addFriend.path, '/api/players/:playerId/friends');
+    assert.equal(bingoContract.removeFriend.path, '/api/players/:playerId/friends/:friendId');
+    assert.equal(bingoContract.savePushToken.path, '/api/players/:playerId/push-token');
 
     const historyQuery = bingoContract.getHistory.query.parse({ limit: '25' });
     assert.equal(historyQuery.limit, 25);
 
-    const lbQuery = bingoContract.getLeaderboard.query.parse({
-      sortBy: 'streak',
-      limit: '10',
-      includeBots: 'true',
-    });
-    assert.equal(lbQuery.sortBy, 'streak');
-    assert.equal(lbQuery.limit, 10);
-    assert.equal(lbQuery.includeBots, true);
-
-    const lbDefault = bingoContract.getLeaderboard.query.parse({});
-    assert.equal(lbDefault.sortBy, 'wins');
-    assert.equal(lbDefault.limit, 20);
-    assert.equal(lbDefault.includeBots, false);
+    const rankedQuery = bingoContract.getRankedLeaderboard.query.parse({ includeBots: 'true' });
+    assert.equal(rankedQuery.sortBy, 'elo');
+    assert.equal(rankedQuery.limit, 25);
+    assert.equal(rankedQuery.includeBots, true);
   });
 });

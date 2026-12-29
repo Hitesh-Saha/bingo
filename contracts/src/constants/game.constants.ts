@@ -157,3 +157,75 @@ export const AVATAR_COLORS = [
   '#06B6D4', // Cyber Cyan
   '#F97316', // Arcade Orange
 ] as const;
+
+export const BOARD_THEME_IDS = [
+  'classic_arcade',
+  'neon_arcade',
+  'paper_dabber',
+  'ocean_glass',
+  'amethyst_prism',
+  'inferno_clutch',
+  'retro_casino',
+  'cyber_gold',
+  'marble_royal',
+  'bot_matrix',
+] as const;
+export type BoardThemeId = (typeof BOARD_THEME_IDS)[number];
+
+export const FREE_BOARD_THEME_IDS: readonly BoardThemeId[] = [
+  'classic_arcade',
+  'neon_arcade',
+] as const;
+
+export const DEFAULT_BOARD_THEME_ID: BoardThemeId = 'classic_arcade';
+
+export const THEME_REQUIRED_ACHIEVEMENT: Record<BoardThemeId, AchievementId | null> = {
+  classic_arcade: null,
+  neon_arcade: null,
+  paper_dabber: 'first_win',
+  ocean_glass: 'speed_demon',
+  amethyst_prism: 'double_strike',
+  inferno_clutch: 'clutch_winner',
+  retro_casino: 'streak_3',
+  cyber_gold: 'streak_5',
+  marble_royal: 'veteran_10',
+  bot_matrix: 'bot_slayer',
+};
+
+export const RANK_TIERS = ['bronze', 'silver', 'gold', 'diamond', 'legend'] as const;
+export type RankTier = (typeof RANK_TIERS)[number];
+
+export const DEFAULT_ELO_RATING = 0;
+export const MIN_ELO_RATING = 0;
+export const MIN_WIN_ELO_GAIN = 50;
+
+export interface RankTierRange {
+  tier: RankTier;
+  label: string;
+  minElo: number;
+  maxElo: number | null;
+  color: string;
+}
+
+export const RANK_TIER_RANGES: readonly RankTierRange[] = [
+  { tier: 'bronze', label: 'Bronze', minElo: 0, maxElo: 999, color: '#CD7F32' },
+  { tier: 'silver', label: 'Silver', minElo: 1000, maxElo: 1999, color: '#CBD5E1' },
+  { tier: 'gold', label: 'Gold', minElo: 2000, maxElo: 3499, color: '#FFD43B' },
+  { tier: 'diamond', label: 'Diamond', minElo: 3500, maxElo: 5499, color: '#38BDF8' },
+  { tier: 'legend', label: 'Legend', minElo: 5500, maxElo: null, color: '#F472B6' },
+] as const;
+
+export const PLAYER_TAG_LENGTH = 6;
+export const PLAYER_TAG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export const FRIEND_REQUEST_STATUSES = ['pending', 'accepted', 'declined'] as const;
+export type FriendRequestStatus = (typeof FRIEND_REQUEST_STATUSES)[number];
+
+export const FRIENDSHIP_RELATIONS = [
+  'self',
+  'friend',
+  'outgoing_pending',
+  'incoming_pending',
+  'none',
+] as const;
+export type FriendshipRelation = (typeof FRIENDSHIP_RELATIONS)[number];

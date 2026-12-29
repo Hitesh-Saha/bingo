@@ -2,19 +2,27 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { BINGO_LETTERS, BingoLetter } from '@bingo/contracts';
 import { Ionicons } from '@expo/vector-icons';
-import { BINGO_TILE_PALETTE, COLORS } from '@/theme/colors';
+import { useGameStore } from '@/store/useGameStore';
+import {
+  BOARD_THEMES,
+  BoardThemeDefinition,
+  BoardThemeId,
+  getEffectiveBoardTheme,
+} from '@/theme/boardThemes';
+import { COLORS } from '@/theme/colors';
 
 interface BingoLetterTileProps {
   letter: BingoLetter;
   crossed: boolean;
   compact?: boolean;
+  theme: BoardThemeDefinition;
 }
 
-function BingoLetterTile({ letter, crossed, compact = false }: BingoLetterTileProps) {
+function BingoLetterTile({ letter, crossed, compact = false, theme }: BingoLetterTileProps) {
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const stampAnim = useRef(new Animated.Value(crossed ? 1 : 0)).current;
   const prevCrossed = useRef(crossed);
-  const palette = BINGO_TILE_PALETTE[letter];
+  const palette = theme.headerPalette[letter];
 
   useEffect(() => {
     if (crossed && !prevCrossed.current) {
@@ -66,7 +74,7 @@ function BingoLetterTile({ letter, crossed, compact = false }: BingoLetterTilePr
           styles.tileLip,
           {
             top: lip,
-            backgroundColor: crossed ? palette.lip : '#120C2B',
+            backgroundColor: crossed ? palette.lip : theme.headerIdleLip,
             borderRadius: compact ? 8 : 13,
           },
         ]}
@@ -78,8 +86,8 @@ function BingoLetterTile({ letter, crossed, compact = false }: BingoLetterTilePr
           {
             height: size,
             borderRadius: compact ? 8 : 13,
-            backgroundColor: crossed ? palette.bg : COLORS.panelLight,
-            borderColor: crossed ? COLORS.gold : COLORS.panelBorder,
+            backgroundColor: crossed ? palette.bg : theme.headerIdleBg,
+            borderColor: crossed ? theme.headerCrossedBorder : theme.headerIdleBorder,
             borderWidth: crossed ? 2 : 1.5,
           },
         ]}
@@ -97,7 +105,7 @@ function BingoLetterTile({ letter, crossed, compact = false }: BingoLetterTilePr
             styles.letter,
             {
               fontSize: compact ? 16 : 26,
-              color: crossed ? palette.text : COLORS.textMuted,
+              color: crossed ? palette.text : theme.headerIdleText,
               opacity: crossed ? 0.42 : 1,
             },
           ]}
@@ -151,13 +159,28 @@ interface BingoHeaderProps {
   bingoCount: number;
   showPrivacyNote?: boolean;
   compact?: boolean;
+  themeId?: BoardThemeId;
 }
 
 export function BingoHeader({
   bingoCount,
   showPrivacyNote = true,
   compact = false,
+  themeId,
 }: BingoHeaderProps) {
+  const selectedTheme = useGameStore((s) => s.boardTheme);
+  const unlockedBoardThemes = useGameStore((s) => s.unlockedBoardThemes);
+  const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
+  const isGuest = useGameStore((s) => s.isGuest);
+  const theme = themeId
+    ? BOARD_THEMES[themeId]
+    : getEffectiveBoardTheme(
+        selectedTheme,
+        unlockedAchievements,
+        isGuest,
+        unlockedBoardThemes
+      );
+
   return (
     <View style={[styles.container, compact && styles.containerCompact]}>
       <View style={[styles.row, compact && styles.rowCompact]}>
@@ -167,6 +190,7 @@ export function BingoHeader({
             letter={letter}
             crossed={index < bingoCount}
             compact={compact}
+            theme={theme}
           />
         ))}
       </View>

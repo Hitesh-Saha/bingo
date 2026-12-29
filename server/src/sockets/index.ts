@@ -2,11 +2,20 @@ import http from 'node:http';
 import { Server } from 'socket.io';
 import { SOCKET_EVENTS } from '@bingo/contracts';
 import { env } from '../config/env';
+import { MatchService } from '../services/match.service';
 import { MatchmakingService } from '../services/matchmaking.service';
+import { PresenceService } from '../services/presence.service';
 import { RoomService } from '../services/room.service';
 import { emitMoveOutcome, registerRoomSocketHandlers } from './room.socket';
 
-export function createSocketServer(httpServer: http.Server, roomService: RoomService): Server {
+export function createSocketServer(
+  httpServer: http.Server,
+  roomService: RoomService,
+  options?: {
+    presenceService?: PresenceService;
+    matchService?: MatchService;
+  }
+): Server {
   const io = new Server(httpServer, {
     cors: {
       origin: env.allowedOrigins,
@@ -15,6 +24,7 @@ export function createSocketServer(httpServer: http.Server, roomService: RoomSer
   });
 
   const matchmakingService = new MatchmakingService();
+  const presenceService = options?.presenceService ?? new PresenceService();
 
   // Wire shot-clock timeout auto-picks and bot moves back through Socket.IO
   roomService.setAutoMoveHandler((outcome) => {
@@ -32,7 +42,14 @@ export function createSocketServer(httpServer: http.Server, roomService: RoomSer
   });
 
   io.on('connection', (socket) => {
-    registerRoomSocketHandlers(io, socket, roomService, matchmakingService);
+    registerRoomSocketHandlers(
+      io,
+      socket,
+      roomService,
+      matchmakingService,
+      presenceService,
+      options?.matchService
+    );
   });
 
   return io;

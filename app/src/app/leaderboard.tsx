@@ -11,21 +11,24 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  LeaderboardEntry,
-  LeaderboardSort,
-  formatDuration,
-} from '@bingo/contracts';
+import { formatDuration, formatPlayerTag } from '@bingo/contracts';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import { GameBackdrop } from '@/components/ui/GameBackdrop';
-import { apiClient } from '@/services/api';
+import { RankBadge } from '@/components/ui/RankBadge';
+import { TierTimelineModal } from '@/components/ui/TierTimelineModal';
+import {
+  RankedLeaderboardEntry,
+  RankedLeaderboardSort,
+  fetchRankedLeaderboard,
+} from '@/services/socialApi';
 import { useGameStore } from '@/store/useGameStore';
 import { COLORS, SHADOWS } from '@/theme/colors';
 import { tapHaptic } from '@/utils/haptics';
 
-const SORT_TABS: Array<{ id: LeaderboardSort; label: string }> = [
-  { id: 'wins', label: 'Top Wins' },
-  { id: 'streak', label: 'Best Streak' },
+const SORT_TABS: Array<{ id: RankedLeaderboardSort; label: string }> = [
+  { id: 'elo', label: 'Rating' },
+  { id: 'wins', label: 'Wins' },
+  { id: 'streak', label: 'Streak' },
   { id: 'fastest', label: 'Fastest' },
 ];
 
@@ -38,28 +41,27 @@ const RANK_COLORS: Record<number, string> = {
 export default function LeaderboardScreen() {
   const router = useRouter();
   const myPlayerId = useGameStore((s) => s.playerId);
+  const myEloRating = useGameStore((s) => s.eloRating);
+  const myPeakEloRating = useGameStore((s) => s.peakEloRating);
+  const onlinePlayerIds = useGameStore((s) => s.onlinePlayerIds);
+  const onlineSet = new Set(onlinePlayerIds);
 
-  const [sortBy, setSortBy] = useState<LeaderboardSort>('wins');
-  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [sortBy, setSortBy] = useState<RankedLeaderboardSort>('elo');
+  const [entries, setEntries] = useState<RankedLeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [timelineOpen, setTimelineOpen] = useState(false);
 
   const loadLeaderboard = useCallback(
-    async (sort: LeaderboardSort, isRefresh = false) => {
+    async (sort: RankedLeaderboardSort, isRefresh = false) => {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       setError(null);
 
       try {
-        const res = await apiClient.getLeaderboard({
-          query: { sortBy: sort, limit: 25, includeBots: 'false' },
-        });
-        if (res.status === 200) {
-          setEntries(res.body.entries);
-        } else {
-          setError('Failed to fetch leaderboard.');
-        }
+        const list = await fetchRankedLeaderboard(sort, 25);
+        setEntries(list);
       } catch {
         setError('Could not connect to the server.');
       } finally {
@@ -74,7 +76,17 @@ export default function LeaderboardScreen() {
     void loadLeaderboard(sortBy);
   }, [sortBy, loadLeaderboard]);
 
-  const renderMetric = (item: LeaderboardEntry) => {
+  const renderMetric = (item: RankedLeaderboardEntry) => {
+    if (sortBy === 'elo') {
+      return (
+        <View style={styles.metricBox}>
+          <Text style={[styles.metricValue, { color: COLORS.gold }]}>
+            {item.eloRating}
+          </Text>
+          <Text style={styles.metricLabel}>ELO</Text>
+        </View>
+      );
+    }
     if (sortBy === 'streak') {
       return (
         <View style={styles.metricBox}>
@@ -111,7 +123,6 @@ export default function LeaderboardScreen() {
     <GameBackdrop>
       <SafeAreaView style={styles.safe}>
         <View style={styles.container}>
-          {/* Header */}
           <View style={styles.header}>
             <Pressable
               onPress={() => {
@@ -124,10 +135,19 @@ export default function LeaderboardScreen() {
               <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
             </Pressable>
             <Text style={styles.title}>LEADERBOARD</Text>
-            <View style={{ width: 40 }} />
+            <Pressable
+              onPress={() => {
+                tapHaptic();
+                setTimelineOpen(true);
+              }}
+              style={styles.backBtn}
+              hitSlop={8}
+              accessibilityLabel="View rank tier timeline"
+            >
+              <Ionicons name="stats-chart" size={19} color={COLORS.gold} />
+            </Pressable>
           </View>
 
-          {/* Sort Tabs */}
           <View style={styles.tabs}>
             {SORT_TABS.map((tab) => {
               const active = sortBy === tab.id;
@@ -177,13 +197,19 @@ export default function LeaderboardScreen() {
                 const rank = index + 1;
                 const isMe = item.playerId === myPlayerId;
                 const rankColor = RANK_COLORS[rank];
+                const isOnline = Boolean(item.isOnline || onlineSet.has(item.playerId));
                 return (
-                  <View
-                    style={[
+                  <Pressable
+                    onPress={() => {
+                      tapHaptic();
+                      router.push(`/player/${item.playerId}`);
+                    }}
+                    style={({ pressed }) => [
                       styles.rowCard,
                       SHADOWS.panel,
                       rank <= 3 && { borderColor: rankColor },
                       isMe && styles.rowMe,
+                      pressed && { opacity: 0.88 },
                     ]}
                   >
                     <View
@@ -207,6 +233,8 @@ export default function LeaderboardScreen() {
                       color={item.avatarColor}
                       size={42}
                       isWinner={rank === 1}
+                      connected={isOnline}
+                      showStatus
                     />
 
                     <View style={styles.infoCol}>
@@ -215,15 +243,22 @@ export default function LeaderboardScreen() {
                           {item.displayName}
                         </Text>
                         {isMe && <Text style={styles.youTag}>YOU</Text>}
+                        {item.playerTag ? (
+                          <Text style={styles.tagText}>
+                            {formatPlayerTag(item.playerTag)}
+                          </Text>
+                        ) : null}
                       </View>
-                      <Text style={styles.subText}>
-                        {item.wins}W–{item.losses}L • {item.winRate}%
-                        {item.currentStreak >= 2 ? ` • 🔥 ${item.currentStreak}` : ''}
-                      </Text>
+                      <View style={styles.tierRow}>
+                        <RankBadge eloRating={item.eloRating} compact showElo={sortBy !== 'elo'} />
+                        <Text style={styles.subText}>
+                          {item.wins}W–{item.losses}L • {item.winRate}%
+                        </Text>
+                      </View>
                     </View>
 
                     {renderMetric(item)}
-                  </View>
+                  </Pressable>
                 );
               }}
               ListEmptyComponent={
@@ -231,13 +266,19 @@ export default function LeaderboardScreen() {
                   <Ionicons name="podium-outline" size={44} color={COLORS.textMuted} />
                   <Text style={styles.emptyTitle}>No rankings yet!</Text>
                   <Text style={styles.emptySub}>
-                    Finish matches against friends or Quick Play to climb the board.
+                    Finish PvP or Quick Play matches to earn ELO and climb the ranks.
                   </Text>
                 </View>
               }
             />
           )}
         </View>
+        <TierTimelineModal
+          visible={timelineOpen}
+          onClose={() => setTimelineOpen(false)}
+          eloRating={myEloRating}
+          peakEloRating={myPeakEloRating}
+        />
       </SafeAreaView>
     </GameBackdrop>
   );
@@ -247,12 +288,12 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   container: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    maxWidth: 500,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    maxWidth: 480,
     width: '100%',
     alignSelf: 'center',
-    gap: 14,
+    gap: 12,
   },
   header: {
     flexDirection: 'row',
@@ -277,28 +318,40 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: COLORS.panelInset,
+    backgroundColor: COLORS.panel,
     borderRadius: 14,
     padding: 4,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.panelBorder,
+    gap: 4,
   },
   tab: {
     flex: 1,
-    paddingVertical: 9,
+    paddingVertical: 8,
     borderRadius: 10,
     alignItems: 'center',
   },
   tabActive: {
-    backgroundColor: COLORS.panelLight,
+    backgroundColor: COLORS.gold,
   },
   tabText: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '800',
+    color: COLORS.textSecondary,
+    fontSize: 11.5,
+    fontWeight: '900',
   },
   tabTextActive: {
-    color: COLORS.gold,
+    color: '#1C1440',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  errorText: {
+    color: COLORS.coral,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   listContent: {
     paddingBottom: 24,
@@ -309,13 +362,13 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: COLORS.panel,
     borderRadius: 18,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderWidth: 1.5,
+    padding: 12,
+    borderWidth: 2,
     borderColor: COLORS.panelBorder,
   },
   rowMe: {
     backgroundColor: COLORS.panelLight,
+    borderColor: COLORS.emeraldBright,
   },
   rankBadge: {
     width: 28,
@@ -327,12 +380,12 @@ const styles = StyleSheet.create({
   },
   rankText: {
     color: COLORS.textSecondary,
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '900',
   },
   infoCol: {
     flex: 1,
-    gap: 2,
+    gap: 4,
   },
   nameRow: {
     flexDirection: 'row',
@@ -341,60 +394,60 @@ const styles = StyleSheet.create({
   },
   name: {
     color: COLORS.textPrimary,
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '900',
     flexShrink: 1,
   },
   youTag: {
-    backgroundColor: COLORS.emerald,
-    color: '#FFFFFF',
+    color: COLORS.emeraldBright,
     fontSize: 9,
     fontWeight: '900',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    overflow: 'hidden',
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  tagText: {
+    color: COLORS.gold,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  tierRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
   },
   subText: {
     color: COLORS.textMuted,
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '700',
   },
   metricBox: {
     alignItems: 'flex-end',
-    minWidth: 46,
+    minWidth: 48,
   },
   metricValue: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },
   metricLabel: {
     color: COLORS.textMuted,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  errorText: {
-    color: '#FFC9C9',
-    fontSize: 13,
-    fontWeight: '700',
-    textAlign: 'center',
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.8,
   },
   emptyBox: {
     alignItems: 'center',
-    paddingVertical: 50,
+    justifyContent: 'center',
+    paddingVertical: 56,
     gap: 8,
   },
   emptyTitle: {
     color: COLORS.textPrimary,
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '900',
   },
   emptySub: {

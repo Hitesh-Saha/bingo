@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AvatarIconId, QueueMatchedPayload, formatDuration } from '@bingo/contracts';
+import { BoardThemeChipButton, BoardThemeModal } from '@/components/settings/BoardThemeModal';
 import { ArcadeButton } from '@/components/ui/ArcadeButton';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import { COLORS, SHADOWS } from '@/theme/colors';
@@ -29,6 +30,7 @@ export function QuickPlayModal({
 }: QuickPlayModalProps) {
   const [waitedSeconds, setWaitedSeconds] = useState(0);
   const [remainingMs, setRemainingMs] = useState(0);
+  const [themeOpen, setThemeOpen] = useState(false);
   const lastTickRef = useRef<number | null>(null);
   const pulseAnim = useRef(new Animated.Value(0)).current;
   const countPopAnim = useRef(new Animated.Value(1)).current;
@@ -176,6 +178,8 @@ export function QuickPlayModal({
 
             <Text style={styles.roomHint}>Room {matched.roomId}</Text>
 
+            <BoardThemeChipButton onPress={() => setThemeOpen(true)} />
+
             <View style={styles.actions}>
               <ArcadeButton
                 label="Cancel Match"
@@ -204,6 +208,8 @@ export function QuickPlayModal({
               Searching Quick Play queue • {formatDuration(waitedSeconds)}
             </Text>
 
+            <BoardThemeChipButton onPress={() => setThemeOpen(true)} />
+
             <View style={styles.actions}>
               <ArcadeButton
                 label="Play vs Bot Instead"
@@ -222,6 +228,8 @@ export function QuickPlayModal({
           </View>
         )}
       </View>
+
+      <BoardThemeModal visible={themeOpen} onClose={() => setThemeOpen(false)} />
     </Modal>
   );
 }

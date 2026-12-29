@@ -1,16 +1,25 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import {
   AVATAR_COLORS,
   AVATAR_ICONS,
   AvatarIconId,
   Board,
+  BoardThemeId,
   GameEmoteBroadcast,
   GameFinishedPayload,
   GamePersonalState,
+  InviteReceivedPayload,
   QueueMatchedPayload,
+  RankTier,
   RoomChatBroadcast,
   RoomState,
 } from '@bingo/contracts';
+import {
+  FREE_BOARD_THEME_IDS,
+  sanitizeBoardThemeId,
+} from '@/theme/boardThemes';
+import { DEFAULT_ELO_RATING, getRankTierInfo } from '@/utils/ranks';
 import { create } from 'zustand';
 
 const VALID_AVATAR_ICONS = new Set<string>(AVATAR_ICONS.map((i) => i.id));
@@ -25,19 +34,99 @@ const STORAGE_KEYS = {
   PLAYER_NAME: 'bingo:playerName',
   AVATAR_COLOR: 'bingo:avatarColor',
   AVATAR_ICON: 'bingo:avatarIcon',
+  BOARD_THEME: 'bingo:boardTheme',
   MUTED: 'bingo:muted',
   HAPTICS_ENABLED: 'bingo:hapticsEnabled',
   AUTH_CHOICE_MADE: 'bingo:authChoiceMade',
 } as const;
 
+interface SimpleKeyValueStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+function getWebSessionStorage(): SimpleKeyValueStorage | null {
+  if (Platform.OS !== 'web') return null;
+  const g = globalThis as { sessionStorage?: SimpleKeyValueStorage };
+  try {
+    return g.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function readGuestIdFromStorage(): Promise<string | null> {
+  const session = getWebSessionStorage();
+  if (session) {
+    try {
+      return session.getItem(STORAGE_KEYS.GUEST_ID);
+    } catch {
+      return null;
+    }
+  }
+  return AsyncStorage.getItem(STORAGE_KEYS.GUEST_ID);
+}
+
+async function writeGuestIdToStorage(guestId: string): Promise<void> {
+  const session = getWebSessionStorage();
+  if (session) {
+    try {
+      session.setItem(STORAGE_KEYS.GUEST_ID, guestId);
+      return;
+    } catch {
+      // Fall back to AsyncStorage if sessionStorage is unavailable
+    }
+  }
+  await AsyncStorage.setItem(STORAGE_KEYS.GUEST_ID, guestId);
+}
+
+function readWebTabName(): string | null {
+  const session = getWebSessionStorage();
+  if (!session) return null;
+  try {
+    return session.getItem(STORAGE_KEYS.PLAYER_NAME);
+  } catch {
+    return null;
+  }
+}
+
+function writeWebTabName(name: string): void {
+  const session = getWebSessionStorage();
+  if (!session) return;
+  try {
+    session.setItem(STORAGE_KEYS.PLAYER_NAME, name);
+  } catch {
+    // Non-fatal
+  }
+}
+
 function generateGuestId(): string {
-  const rand = () => Math.random().toString(16).slice(2, 10);
+  const cryptoObj = (globalThis as {
+    crypto?: {
+      randomUUID?: () => string;
+      getRandomValues?: (arr: Uint8Array) => Uint8Array;
+    };
+  }).crypto;
+
+  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
+    return `guest_${cryptoObj.randomUUID()}`;
+  }
+
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = new Uint8Array(12);
+    cryptoObj.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `guest_${Date.now().toString(36)}_${hex}`;
+  }
+
+  const rand = () => Math.random().toString(16).slice(2).padEnd(8, '0').slice(0, 8);
   return `guest_${Date.now().toString(36)}_${rand()}${rand()}`;
 }
 
 function generateGuestNickname(guestId: string): string {
-  const suffix = guestId.slice(-4).toUpperCase() || '0001';
-  return `Player${suffix}`;
+  const hexSuffix = guestId.replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase();
+  return `Player${hexSuffix || '0001'}`;
 }
 
 export type ToastVariant = 'error' | 'success' | 'info' | 'warning';
@@ -62,6 +151,7 @@ export interface AuthUserSummary {
   displayName?: string;
   avatarColor?: string;
   avatarIcon?: AvatarIconId;
+  boardTheme?: BoardThemeId;
 }
 
 interface GameStoreState {
@@ -71,9 +161,19 @@ interface GameStoreState {
   authUser: AuthUserSummary | null;
   isGuest: boolean;
   playerId: string;
+  playerTag: string | null;
   playerName: string;
   avatarColor: string;
   avatarIcon: AvatarIconId;
+  boardTheme: BoardThemeId;
+  unlockedBoardThemes: BoardThemeId[];
+  unlockedAchievements: string[];
+  eloRating: number;
+  peakEloRating: number;
+  rankTier: RankTier;
+  onlinePlayerIds: string[];
+  socialVersion: number;
+  pendingInvite: InviteReceivedPayload | null;
   muted: boolean;
   hapticsEnabled: boolean;
 
@@ -81,6 +181,7 @@ interface GameStoreState {
   room: RoomState | null;
   draftBoard: Board | null;
   activeGame: GamePersonalState | null;
+  pendingFinish: GameFinishedPayload | null;
   finishedGame: GameFinishedPayload | null;
   opponentDisconnected: boolean;
   opponentForfeitDeadlineAt: string | null;
@@ -102,6 +203,19 @@ interface GameStoreState {
     avatarColor: string,
     avatarIcon?: AvatarIconId
   ) => Promise<void>;
+  setBoardTheme: (themeId: BoardThemeId) => Promise<void>;
+  setUnlockedBoardThemes: (themes: BoardThemeId[]) => void;
+  setUnlockedAchievements: (achievements: string[]) => void;
+  setRating: (eloRating: number, peakEloRating?: number) => void;
+  setPlayerTag: (tag: string | null) => void;
+  setPlayerOnline: (playerId: string, online: boolean) => void;
+  bumpSocialVersion: () => void;
+  setPendingInvite: (invite: InviteReceivedPayload | null) => void;
+  applyThemeProfile: (profile: {
+    selectedBoardTheme: BoardThemeId;
+    unlockedBoardThemes: BoardThemeId[];
+    achievements: string[];
+  }) => Promise<void>;
   setAuthUser: (user: AuthUserSummary | null) => void;
   continueAsGuest: () => Promise<void>;
   signOutToWelcome: () => Promise<void>;
@@ -112,6 +226,7 @@ interface GameStoreState {
   setRoom: (room: RoomState | null) => void;
   setDraftBoard: (board: Board | null) => void;
   setActiveGame: (game: GamePersonalState | null, triggerCoinFlip?: boolean) => void;
+  setPendingFinish: (payload: GameFinishedPayload | null) => void;
   setFinishedGame: (payload: GameFinishedPayload | null) => void;
   setOpponentDisconnected: (disconnected: boolean, forfeitDeadlineAt?: string | null) => void;
   dismissCoinFlip: () => void;
@@ -138,9 +253,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   authUser: null,
   isGuest: true,
   playerId: '',
+  playerTag: null,
   playerName: '',
   avatarColor: AVATAR_COLORS[0],
   avatarIcon: 'initials',
+  boardTheme: 'classic_arcade',
+  unlockedBoardThemes: [...FREE_BOARD_THEME_IDS],
+  unlockedAchievements: [],
+  eloRating: DEFAULT_ELO_RATING,
+  peakEloRating: DEFAULT_ELO_RATING,
+  rankTier: 'bronze',
+  onlinePlayerIds: [],
+  socialVersion: 0,
+  pendingInvite: null,
   muted: false,
   hapticsEnabled: true,
 
@@ -148,6 +273,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   room: null,
   draftBoard: null,
   activeGame: null,
+  pendingFinish: null,
   finishedGame: null,
   opponentDisconnected: false,
   opponentForfeitDeadlineAt: null,
@@ -170,36 +296,47 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         storedName,
         storedColor,
         storedIcon,
+        storedTheme,
         storedMuted,
         storedHaptics,
         storedChoice,
       ] = await Promise.all([
-        AsyncStorage.getItem(STORAGE_KEYS.GUEST_ID),
+        readGuestIdFromStorage(),
         AsyncStorage.getItem(STORAGE_KEYS.PLAYER_NAME),
         AsyncStorage.getItem(STORAGE_KEYS.AVATAR_COLOR),
         AsyncStorage.getItem(STORAGE_KEYS.AVATAR_ICON),
+        AsyncStorage.getItem(STORAGE_KEYS.BOARD_THEME),
         AsyncStorage.getItem(STORAGE_KEYS.MUTED),
         AsyncStorage.getItem(STORAGE_KEYS.HAPTICS_ENABLED),
         AsyncStorage.getItem(STORAGE_KEYS.AUTH_CHOICE_MADE),
       ]);
 
+      const isWebSession = getWebSessionStorage() !== null;
       const guestId = storedId || generateGuestId();
       const autoName = generateGuestNickname(guestId);
-      const savedName = storedName?.trim() || '';
+      const tabName = isWebSession ? readWebTabName()?.trim() || '' : '';
+      const savedName = isWebSession
+        ? tabName
+        : storedName?.trim() || '';
       const playerName = savedName || autoName;
       const avatarColor =
         storedColor || AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
       const avatarIcon = sanitizeAvatarIcon(storedIcon);
+      const boardTheme = sanitizeBoardThemeId(storedTheme);
       const muted = storedMuted === 'true';
       const hapticsEnabled = storedHaptics === null ? true : storedHaptics === 'true';
       const authChoiceMade = storedChoice === 'true' || Boolean(get().authUser);
 
       const writes: Promise<void>[] = [];
       if (!storedId) {
-        writes.push(AsyncStorage.setItem(STORAGE_KEYS.GUEST_ID, guestId));
+        writes.push(writeGuestIdToStorage(guestId));
       }
       if (!savedName) {
-        writes.push(AsyncStorage.setItem(STORAGE_KEYS.PLAYER_NAME, autoName));
+        if (isWebSession) {
+          writeWebTabName(autoName);
+        } else {
+          writes.push(AsyncStorage.setItem(STORAGE_KEYS.PLAYER_NAME, autoName));
+        }
       }
       if (!storedColor) {
         writes.push(AsyncStorage.setItem(STORAGE_KEYS.AVATAR_COLOR, avatarColor));
@@ -218,12 +355,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         playerName: authUser?.displayName || playerName,
         avatarColor: authUser?.avatarColor || avatarColor,
         avatarIcon: authUser?.avatarIcon ?? avatarIcon,
+        boardTheme: authUser?.boardTheme ?? boardTheme,
         muted,
         hapticsEnabled,
       });
     } catch {
       const fallbackGuestId = get().guestId || generateGuestId();
       const fallbackName = get().playerName.trim() || generateGuestNickname(fallbackGuestId);
+      void writeGuestIdToStorage(fallbackGuestId).catch(() => {});
       set({
         hydrated: true,
         guestId: fallbackGuestId,
@@ -241,11 +380,75 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const nextIcon = avatarIcon ?? get().avatarIcon;
     set({ playerName: trimmed, avatarColor, avatarIcon: nextIcon });
     try {
+      if (getWebSessionStorage() && get().isGuest) {
+        writeWebTabName(trimmed);
+      }
       await Promise.all([
         AsyncStorage.setItem(STORAGE_KEYS.PLAYER_NAME, trimmed),
         AsyncStorage.setItem(STORAGE_KEYS.AVATAR_COLOR, avatarColor),
         AsyncStorage.setItem(STORAGE_KEYS.AVATAR_ICON, nextIcon),
       ]);
+    } catch {
+      // Non-fatal
+    }
+  },
+
+  setBoardTheme: async (themeId: BoardThemeId) => {
+    const safeTheme = sanitizeBoardThemeId(themeId);
+    set({ boardTheme: safeTheme });
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.BOARD_THEME, safeTheme);
+    } catch {
+      // Non-fatal
+    }
+  },
+
+  setUnlockedBoardThemes: (themes) =>
+    set({
+      unlockedBoardThemes: Array.from(
+        new Set<BoardThemeId>([...FREE_BOARD_THEME_IDS, ...themes.map(sanitizeBoardThemeId)])
+      ),
+    }),
+
+  setUnlockedAchievements: (achievements) => set({ unlockedAchievements: achievements }),
+
+  setRating: (eloRating, peakEloRating) =>
+    set({
+      eloRating,
+      peakEloRating: peakEloRating ?? Math.max(get().peakEloRating, eloRating),
+      rankTier: getRankTierInfo(eloRating).tier,
+    }),
+
+  setPlayerOnline: (playerId, online) =>
+    set((state) => {
+      const next = new Set(state.onlinePlayerIds);
+      if (online) next.add(playerId);
+      else next.delete(playerId);
+      return { onlinePlayerIds: Array.from(next) };
+    }),
+
+  setPlayerTag: (tag) => set({ playerTag: tag }),
+
+  bumpSocialVersion: () =>
+    set((state) => ({ socialVersion: state.socialVersion + 1 })),
+
+  setPendingInvite: (invite) => set({ pendingInvite: invite }),
+
+  applyThemeProfile: async (profile) => {
+    const safeSelected = sanitizeBoardThemeId(profile.selectedBoardTheme);
+    const mergedUnlocked = Array.from(
+      new Set<BoardThemeId>([
+        ...FREE_BOARD_THEME_IDS,
+        ...profile.unlockedBoardThemes.map(sanitizeBoardThemeId),
+      ])
+    );
+    set({
+      boardTheme: safeSelected,
+      unlockedBoardThemes: mergedUnlocked,
+      unlockedAchievements: profile.achievements,
+    });
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.BOARD_THEME, safeSelected);
     } catch {
       // Non-fatal
     }
@@ -264,16 +467,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         playerName: derivedName,
         avatarColor: user.avatarColor || get().avatarColor,
         avatarIcon: user.avatarIcon ?? get().avatarIcon,
+        boardTheme: user.boardTheme ?? get().boardTheme,
       });
     } else {
-      const guestId = get().guestId || generateGuestId();
+      const existingGuestId = get().guestId;
+      const guestId = existingGuestId || generateGuestId();
       const guestName = get().playerName.trim() || generateGuestNickname(guestId);
+      if (!existingGuestId && get().hydrated) {
+        void writeGuestIdToStorage(guestId).catch(() => {});
+      }
       set({
         authUser: null,
         isGuest: true,
         guestId,
         playerId: guestId,
         playerName: guestName,
+        unlockedBoardThemes: [...FREE_BOARD_THEME_IDS],
+        unlockedAchievements: [],
       });
     }
   },
@@ -290,7 +500,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       playerName: guestName,
     });
     try {
+      if (getWebSessionStorage()) {
+        writeWebTabName(guestName);
+      }
       await Promise.all([
+        writeGuestIdToStorage(guestId),
         AsyncStorage.setItem(STORAGE_KEYS.AUTH_CHOICE_MADE, 'true'),
         AsyncStorage.setItem(STORAGE_KEYS.PLAYER_NAME, guestName),
       ]);
@@ -309,7 +523,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       playerId: guestId,
     });
     try {
-      await AsyncStorage.removeItem(STORAGE_KEYS.AUTH_CHOICE_MADE);
+      await Promise.all([
+        writeGuestIdToStorage(guestId),
+        AsyncStorage.removeItem(STORAGE_KEYS.AUTH_CHOICE_MADE),
+      ]);
     } catch {
       // Non-fatal
     }
@@ -366,6 +583,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setActiveGame: (game, triggerCoinFlip = false) =>
     set({
       activeGame: game,
+      pendingFinish: triggerCoinFlip ? null : get().pendingFinish,
       finishedGame: game ? null : get().finishedGame,
       showCoinFlip: triggerCoinFlip && Boolean(game),
       emotes: triggerCoinFlip ? [] : get().emotes,
@@ -374,9 +592,43 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       matchmakingActive: triggerCoinFlip ? false : get().matchmakingActive,
     }),
 
+  setPendingFinish: (payload) => {
+    if (!payload) {
+      set({ pendingFinish: null });
+      return;
+    }
+    const current = get().activeGame;
+    const myId = get().playerId;
+    const myEntry = payload.revealedBoards.find((b) => b.playerId === myId);
+    let updatedGame = current;
+
+    if (current && myEntry) {
+      const prevLines = new Set(current.myCompletedLines);
+      const newlyCompleted = myEntry.completedLines.filter((l) => !prevLines.has(l));
+      updatedGame = {
+        ...current,
+        calledNumbers: [...payload.calledNumbers],
+        lastNumber: payload.lastNumber,
+        myBoard: myEntry.board,
+        myCompletedLines: [...myEntry.completedLines],
+        myBingoCount: myEntry.bingoCount,
+        myNewlyCompletedLines: newlyCompleted,
+        totalMoves: payload.totalMoves,
+      };
+    }
+
+    set({
+      activeGame: updatedGame,
+      pendingFinish: payload,
+      showCoinFlip: false,
+      autoPickedNotice: null,
+    });
+  },
+
   setFinishedGame: (payload) =>
     set({
       finishedGame: payload,
+      pendingFinish: null,
       activeGame: null,
       showCoinFlip: false,
       autoPickedNotice: null,
@@ -481,6 +733,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       room: null,
       draftBoard: null,
       activeGame: null,
+      pendingFinish: null,
       finishedGame: null,
       opponentDisconnected: false,
       opponentForfeitDeadlineAt: null,

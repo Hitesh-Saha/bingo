@@ -104,6 +104,92 @@ describe('REST API routes (ts-rest + Express)', () => {
     assert.equal(lbBody.entries[0].playerId, 'alice_id');
   });
 
+  it('GET/PUT /api/players/:playerId/themes enforces unlocks and persists selection', async () => {
+    const initial = await fetch(`${baseUrl}/api/players/alice_id/themes`);
+    assert.equal(initial.status, 200);
+    const initialBody = (await initial.json()) as {
+      selectedBoardTheme: string;
+      unlockedBoardThemes: string[];
+    };
+    assert.equal(initialBody.selectedBoardTheme, 'classic_arcade');
+    // Alice won match-api-1 in 40s -> paper_dabber (first_win) + ocean_glass (speed_demon) unlocked!
+    assert.ok(initialBody.unlockedBoardThemes.includes('neon_arcade'));
+    assert.ok(initialBody.unlockedBoardThemes.includes('paper_dabber'));
+    assert.ok(initialBody.unlockedBoardThemes.includes('ocean_glass'));
+
+    // Select an unlocked theme -> 200
+    const saveOk = await fetch(`${baseUrl}/api/players/alice_id/themes`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selectedBoardTheme: 'ocean_glass' }),
+    });
+    assert.equal(saveOk.status, 200);
+    const savedBody = (await saveOk.json()) as { selectedBoardTheme: string };
+    assert.equal(savedBody.selectedBoardTheme, 'ocean_glass');
+
+    // Attempt locked theme -> 403
+    const saveLocked = await fetch(`${baseUrl}/api/players/alice_id/themes`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selectedBoardTheme: 'cyber_gold' }),
+    });
+    assert.equal(saveLocked.status, 403);
+
+    // Invalid theme ID -> 400
+    const saveBad = await fetch(`${baseUrl}/api/players/alice_id/themes`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selectedBoardTheme: 'not_a_theme' }),
+    });
+    assert.equal(saveBad.status, 400);
+  });
+
+  it('supports ranked leaderboard, full profile, friends CRUD, and push token validation', async () => {
+    const lbRes = await fetch(`${baseUrl}/api/leaderboard/ranked?sortBy=elo&limit=10`);
+    assert.equal(lbRes.status, 200);
+    const lbBody = (await lbRes.json()) as {
+      entries: Array<{ playerId: string; eloRating: number; rankTier: string }>;
+    };
+    assert.ok(lbBody.entries.length >= 1);
+    assert.equal(typeof lbBody.entries[0].eloRating, 'number');
+    assert.ok(lbBody.entries[0].rankTier);
+
+    const profRes = await fetch(`${baseUrl}/api/players/alice_id/profile`);
+    assert.equal(profRes.status, 200);
+    const profBody = (await profRes.json()) as { eloRating: number; stats: { wins: number } };
+    assert.equal(profBody.stats.wins, 1);
+
+    const addRes = await fetch(`${baseUrl}/api/players/alice_id/friends`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ friendId: 'bob_id' }),
+    });
+    assert.equal(addRes.status, 200);
+    const addBody = (await addRes.json()) as { friends: Array<{ playerId: string }> };
+    assert.deepEqual(addBody.friends.map((f) => f.playerId), ['bob_id']);
+
+    const delRes = await fetch(`${baseUrl}/api/players/alice_id/friends/bob_id`, {
+      method: 'DELETE',
+    });
+    assert.equal(delRes.status, 200);
+    const delBody = (await delRes.json()) as { friends: Array<{ playerId: string }> };
+    assert.equal(delBody.friends.length, 0);
+
+    const badToken = await fetch(`${baseUrl}/api/players/alice_id/push-token`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pushToken: 'not-a-valid-token' }),
+    });
+    assert.equal(badToken.status, 400);
+
+    const okToken = await fetch(`${baseUrl}/api/players/alice_id/push-token`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pushToken: 'ExponentPushToken[abc123]' }),
+    });
+    assert.equal(okToken.status, 200);
+  });
+
   it('returns 404 JSON on unknown routes', async () => {
     const res = await fetch(`${baseUrl}/api/does-not-exist`);
     assert.equal(res.status, 404);
@@ -122,6 +208,57 @@ describe('REST API routes (ts-rest + Express)', () => {
         throw new Error('Repo failure');
       },
       async getLeaderboard() {
+        throw new Error('Repo failure');
+      },
+      async getPlayerThemes() {
+        throw new Error('Repo failure');
+      },
+      async savePlayerThemes() {
+        throw new Error('Repo failure');
+      },
+      async getRankedLeaderboard() {
+        throw new Error('Repo failure');
+      },
+      async getPlayerRating() {
+        throw new Error('Repo failure');
+      },
+      async getOrAssignPlayerTag() {
+        throw new Error('Repo failure');
+      },
+      async findPlayerByTag() {
+        throw new Error('Repo failure');
+      },
+      async getPlayerRecord() {
+        throw new Error('Repo failure');
+      },
+      async getPushToken() {
+        throw new Error('Repo failure');
+      },
+      async savePushToken() {
+        throw new Error('Repo failure');
+      },
+      async getFriendIds() {
+        throw new Error('Repo failure');
+      },
+      async addFriend() {
+        throw new Error('Repo failure');
+      },
+      async removeFriend() {
+        throw new Error('Repo failure');
+      },
+      async listFriendRequests() {
+        throw new Error('Repo failure');
+      },
+      async createOrUpdateFriendRequest() {
+        throw new Error('Repo failure');
+      },
+      async respondFriendRequest() {
+        throw new Error('Repo failure');
+      },
+      async cancelFriendRequest() {
+        throw new Error('Repo failure');
+      },
+      async getPlayerSocialSummaries() {
         throw new Error('Repo failure');
       },
     };

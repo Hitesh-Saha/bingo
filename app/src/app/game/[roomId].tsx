@@ -37,6 +37,8 @@ export default function GameScreen() {
 
   const playerId = useGameStore((s) => s.playerId);
   const activeGame = useGameStore((s) => s.activeGame);
+  const pendingFinish = useGameStore((s) => s.pendingFinish);
+  const setFinishedGame = useGameStore((s) => s.setFinishedGame);
   const opponentDisconnected = useGameStore((s) => s.opponentDisconnected);
   const opponentForfeitDeadlineAt = useGameStore((s) => s.opponentForfeitDeadlineAt);
   const showCoinFlip = useGameStore((s) => s.showCoinFlip);
@@ -78,7 +80,16 @@ export default function GameScreen() {
   const pulseAnim = useRef(new Animated.Value(0)).current;
   const bannerAnim = useRef(new Animated.Value(0)).current;
 
-  const isMyTurn = activeGame?.currentTurnPlayerId === playerId;
+  const isMyTurn = !pendingFinish && activeGame?.currentTurnPlayerId === playerId;
+  const iWonPending = pendingFinish ? pendingFinish.winnerId === playerId : false;
+
+  const handleSkipToResults = () => {
+    if (!pendingFinish) return;
+    tapHaptic();
+    const targetRoomId = pendingFinish.roomId;
+    setFinishedGame(pendingFinish);
+    router.replace(`/result/${targetRoomId}`);
+  };
   useEffect(() => {
     if (!isMyTurn) {
       pulseAnim.setValue(0);
@@ -290,37 +301,72 @@ export default function GameScreen() {
           )}
 
           {/* Turn Banner + Timer + Last Called Bingo Ball */}
-          <View style={[styles.statusCard, SHADOWS.panel, isMyTurn && styles.statusCardActive]}>
+          <View
+            style={[
+              styles.statusCard,
+              SHADOWS.panel,
+              isMyTurn && styles.statusCardActive,
+              pendingFinish && (iWonPending ? styles.statusCardWin : styles.statusCardLose),
+            ]}
+          >
             <View style={styles.statusTopRow}>
               <View style={styles.turnInfo}>
                 <View style={styles.turnHeaderRow}>
-                  <Animated.View
-                    style={[
-                      styles.turnDot,
-                      {
-                        backgroundColor: isMyTurn ? COLORS.emeraldBright : COLORS.amber,
-                        transform: [
-                          {
-                            scale: pulseAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [1, 1.4],
-                            }),
-                          },
-                        ],
-                      },
-                    ]}
-                  />
+                  {pendingFinish ? (
+                    <Ionicons
+                      name={iWonPending ? 'trophy' : 'flag'}
+                      size={16}
+                      color={iWonPending ? COLORS.gold : COLORS.coral}
+                    />
+                  ) : (
+                    <Animated.View
+                      style={[
+                        styles.turnDot,
+                        {
+                          backgroundColor: isMyTurn ? COLORS.emeraldBright : COLORS.amber,
+                          transform: [
+                            {
+                              scale: pulseAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [1, 1.4],
+                              }),
+                            },
+                          ],
+                        },
+                      ]}
+                    />
+                  )}
                   <Text
                     style={[
                       styles.turnLabel,
-                      { color: isMyTurn ? COLORS.emeraldBright : COLORS.amber },
+                      {
+                        color: pendingFinish
+                          ? iWonPending
+                            ? COLORS.gold
+                            : COLORS.coral
+                          : isMyTurn
+                          ? COLORS.emeraldBright
+                          : COLORS.amber,
+                      },
                     ]}
                   >
-                    {isMyTurn ? 'YOUR TURN!' : `${opponent?.name ?? 'OPPONENT'}'S TURN`}
+                    {pendingFinish
+                      ? iWonPending
+                        ? 'BINGO! YOU WIN!'
+                        : `${pendingFinish.winnerName} WON!`
+                      : isMyTurn
+                      ? 'YOUR TURN!'
+                      : `${opponent?.name ?? 'OPPONENT'}'S TURN`}
                   </Text>
                 </View>
                 <Text style={styles.turnHint}>
-                  {isMyTurn
+                  {pendingFinish
+                    ? pendingFinish.simultaneousBingo
+                      ? 'Double BINGO tie-break — caller took the win!'
+                      : iWonPending
+                      ? 'Final strike complete! Revealing boards...'
+                      : `${pendingFinish.winnerName} completed B-I-N-G-O first!`
+                    : isMyTurn
                     ? 'Tap any uncrossed number on your board'
                     : lastCallerName
                     ? `Last pick: #${activeGame.lastNumber} by ${lastCallerName}`
@@ -331,20 +377,26 @@ export default function GameScreen() {
               <View style={styles.ballWrap}>
                 <BingoBall number={activeGame.lastNumber} size={54} />
                 <Text style={styles.ballCaption}>
-                  {activeGame.lastNumber ? 'LAST BALL' : 'MOVE 0'}
+                  {pendingFinish
+                    ? 'WINNING BALL'
+                    : activeGame.lastNumber
+                    ? 'LAST BALL'
+                    : 'MOVE 0'}
                 </Text>
               </View>
             </View>
 
-            <ShotClockBar
-              turnDeadlineAt={activeGame.turnDeadlineAt}
-              turnDurationSeconds={activeGame.turnDurationSeconds}
-              isMyTurn={isMyTurn}
-            />
+            {!pendingFinish && (
+              <ShotClockBar
+                turnDeadlineAt={activeGame.turnDeadlineAt}
+                turnDurationSeconds={activeGame.turnDurationSeconds}
+                isMyTurn={isMyTurn}
+              />
+            )}
           </View>
 
           {/* Private B-I-N-G-O Header Cells */}
-          <BingoHeader bingoCount={activeGame.myBingoCount} showPrivacyNote />
+          <BingoHeader bingoCount={activeGame.myBingoCount} showPrivacyNote={!pendingFinish} />
 
           {/* Interactive 5x5 Board */}
           <BingoGrid
@@ -352,11 +404,43 @@ export default function GameScreen() {
             calledNumbers={activeGame.calledNumbers}
             completedLines={activeGame.myCompletedLines}
             lastNumber={activeGame.lastNumber}
-            interactive={isMyTurn && !submitting}
+            interactive={isMyTurn && !submitting && !pendingFinish}
             onSelectNumber={(num) => void handleSelectNumber(num)}
           />
 
-          {/* Quick Emotes & Quick Chat Bar */}
+          {pendingFinish ? (
+            <View
+              style={[
+                styles.finishBanner,
+                iWonPending ? styles.finishBannerWin : styles.finishBannerLose,
+              ]}
+            >
+              <View style={styles.finishBannerTextWrap}>
+                <Text
+                  style={[
+                    styles.finishBannerTitle,
+                    { color: iWonPending ? COLORS.gold : '#FFFFFF' },
+                  ]}
+                >
+                  {iWonPending ? 'VICTORY! YOU WON!' : `${pendingFinish.winnerName} WINS!`}
+                </Text>
+                <Text style={styles.finishBannerSub}>
+                  Opening final board reveal...
+                </Text>
+              </View>
+              <Pressable
+                onPress={handleSkipToResults}
+                style={({ pressed }) => [
+                  styles.skipResultBtn,
+                  pressed && { opacity: 0.8 },
+                ]}
+              >
+                <Text style={styles.skipResultBtnText}>Results</Text>
+                <Ionicons name="arrow-forward" size={14} color={COLORS.bgDeep} />
+              </Pressable>
+            </View>
+          ) : (
+            /* Quick Emotes & Quick Chat Bar */
           <View style={styles.reactionSection}>
             <View style={styles.reactionTabs}>
               <Pressable
@@ -415,6 +499,7 @@ export default function GameScreen() {
               <QuickChatStrip onSendChat={(id) => void handleSendChat(id)} compact />
             )}
           </View>
+          )}
 
           {/* Recent Calls Strip */}
           <View style={styles.recentWrap}>
@@ -452,8 +537,12 @@ export default function GameScreen() {
           onDismissChat={removeFloatingChat}
         />
 
-        {/* Confetti burst for completed lines (notification itself uses top ToastHost) */}
-        {lineBanner && <ConfettiBurst triggerKey={lineBanner.id} count={22} />}
+        {/* Confetti burst for completed lines or final victory */}
+        {pendingFinish && iWonPending ? (
+          <ConfettiBurst triggerKey={`win-${pendingFinish.matchId}`} count={44} />
+        ) : (
+          lineBanner && <ConfettiBurst triggerKey={lineBanner.id} count={22} />
+        )}
 
         {/* Coin Flip Intro Overlay */}
         <CoinFlipOverlay
@@ -619,6 +708,58 @@ const styles = StyleSheet.create({
   },
   statusCardActive: {
     borderColor: COLORS.emeraldBright,
+  },
+  statusCardWin: {
+    borderColor: COLORS.gold,
+  },
+  statusCardLose: {
+    borderColor: COLORS.coral,
+  },
+  finishBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 2,
+    gap: 10,
+  },
+  finishBannerWin: {
+    backgroundColor: 'rgba(255, 212, 59, 0.16)',
+    borderColor: COLORS.gold,
+  },
+  finishBannerLose: {
+    backgroundColor: 'rgba(255, 90, 95, 0.18)',
+    borderColor: COLORS.coral,
+  },
+  finishBannerTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  finishBannerTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  finishBannerSub: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  skipResultBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.gold,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  skipResultBtnText: {
+    color: COLORS.bgDeep,
+    fontSize: 12,
+    fontWeight: '900',
   },
   statusTopRow: {
     flexDirection: 'row',

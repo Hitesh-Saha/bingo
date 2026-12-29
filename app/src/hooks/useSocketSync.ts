@@ -1,22 +1,32 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRouter } from 'expo-router';
 import {
   AvatarIconId,
   Board,
+  FriendRequestReceivedPayload,
+  FriendRequestUpdatedPayload,
   GameEmoteBroadcast,
   GameFinishedPayload,
   GamePersonalState,
+  InviteDeclinedPayload,
+  InviteReceivedPayload,
   PlayerConnectionChanged,
+  PresenceUpdatedPayload,
   QueueMatchCancelledPayload,
   QueueMatchedPayload,
   RoomChatBroadcast,
   RoomState,
   SOCKET_EVENTS,
   SocketError,
+  formatPlayerTag,
 } from '@bingo/contracts';
 import { supabaseAuth } from '@/config/supabase';
-import { getSocket } from '@/services/socket';
+import { syncPushNotifications } from '@/services/notifications';
+import { getSocket, socketApi } from '@/services/socket';
+import { fetchPlayerFullProfile } from '@/services/socialApi';
+import { fetchPlayerThemes } from '@/services/themesApi';
 import { useGameStore } from '@/store/useGameStore';
+import { BOARD_THEMES, BoardThemeId, sanitizeBoardThemeId } from '@/theme/boardThemes';
 import {
   errorHaptic,
   lineCompleteHaptic,
@@ -24,18 +34,28 @@ import {
 } from '@/utils/haptics';
 import { playSound } from '@/utils/sounds';
 
+const FINISH_REVEAL_DELAY_MS = 2600;
+
 /**
  * Hydrates persisted player identity + Supabase Auth session,
  * and binds global Socket.IO listeners to Zustand + Expo Router.
  */
 export function useSocketSync(): void {
   const router = useRouter();
+  const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydrateIdentity = useGameStore((s) => s.hydrateIdentity);
   const setAuthUser = useGameStore((s) => s.setAuthUser);
+  const applyThemeProfile = useGameStore((s) => s.applyThemeProfile);
+  const setRating = useGameStore((s) => s.setRating);
+  const setPlayerTag = useGameStore((s) => s.setPlayerTag);
+  const setPlayerOnline = useGameStore((s) => s.setPlayerOnline);
+  const bumpSocialVersion = useGameStore((s) => s.bumpSocialVersion);
+  const setPendingInvite = useGameStore((s) => s.setPendingInvite);
   const setSocketConnected = useGameStore((s) => s.setSocketConnected);
   const setRoom = useGameStore((s) => s.setRoom);
   const setDraftBoard = useGameStore((s) => s.setDraftBoard);
   const setActiveGame = useGameStore((s) => s.setActiveGame);
+  const setPendingFinish = useGameStore((s) => s.setPendingFinish);
   const setFinishedGame = useGameStore((s) => s.setFinishedGame);
   const setOpponentDisconnected = useGameStore((s) => s.setOpponentDisconnected);
   const setError = useGameStore((s) => s.setError);
@@ -69,7 +89,25 @@ export function useSocketSync(): void {
               typeof user.user_metadata?.avatar_icon === 'string'
                 ? (user.user_metadata.avatar_icon as AvatarIconId)
                 : undefined,
+            boardTheme:
+              typeof user.user_metadata?.board_theme === 'string'
+                ? sanitizeBoardThemeId(user.user_metadata.board_theme)
+                : undefined,
           });
+          void fetchPlayerFullProfile(user.id)
+            .then((profile) => {
+              if (profile) {
+                setRating(profile.eloRating, profile.peakEloRating);
+                if (profile.playerTag) setPlayerTag(profile.playerTag);
+                void applyThemeProfile({
+                  selectedBoardTheme: profile.selectedBoardTheme,
+                  unlockedBoardThemes: profile.unlockedBoardThemes,
+                  achievements: profile.stats.achievements,
+                });
+              }
+            })
+            .catch(() => {});
+          void syncPushNotifications(user.id, user.user_metadata?.display_name);
         }
       });
     });
@@ -93,8 +131,26 @@ export function useSocketSync(): void {
             typeof user.user_metadata?.avatar_icon === 'string'
               ? (user.user_metadata.avatar_icon as AvatarIconId)
               : undefined,
+          boardTheme:
+            typeof user.user_metadata?.board_theme === 'string'
+              ? (sanitizeBoardThemeId(user.user_metadata.board_theme) as BoardThemeId)
+              : undefined,
         });
-      } else {
+        socketApi.registerPresence(user.id);
+        void fetchPlayerFullProfile(user.id)
+          .then((profile) => {
+            if (profile) {
+              setRating(profile.eloRating, profile.peakEloRating);
+              void applyThemeProfile({
+                selectedBoardTheme: profile.selectedBoardTheme,
+                unlockedBoardThemes: profile.unlockedBoardThemes,
+                achievements: profile.stats.achievements,
+              });
+            }
+          })
+          .catch(() => {});
+        void syncPushNotifications(user.id, user.user_metadata?.display_name);
+      } else if (useGameStore.getState().hydrated) {
         setAuthUser(null);
       }
     });
@@ -102,14 +158,64 @@ export function useSocketSync(): void {
     return () => {
       sub.subscription.unsubscribe();
     };
-  }, [hydrateIdentity, setAuthUser]);
+  }, [hydrateIdentity, setAuthUser, applyThemeProfile, setRating, setPlayerTag]);
 
   // Global Socket.IO event listeners
   useEffect(() => {
     const socket = getSocket();
 
-    const onConnect = () => setSocketConnected(true);
+    const onConnect = () => {
+      setSocketConnected(true);
+      const currentId = useGameStore.getState().playerId;
+      if (currentId) {
+        socketApi.registerPresence(currentId);
+      }
+    };
     const onDisconnect = () => setSocketConnected(false);
+
+    const onPresenceUpdated = (data: PresenceUpdatedPayload) => {
+      setPlayerOnline(data.playerId, data.online);
+    };
+
+    const onInviteReceived = (invite: InviteReceivedPayload) => {
+      playSound('line');
+      lineCompleteHaptic();
+      setPendingInvite(invite);
+    };
+
+    const onInviteDeclined = (data: InviteDeclinedPayload) => {
+      showToast({
+        variant: 'warning',
+        title: 'INVITE DECLINED',
+        message: `${data.declinerName || 'Your friend'} declined your invite.`,
+        autoDismissMs: 3500,
+      });
+    };
+
+    const onFriendRequestReceived = (data: FriendRequestReceivedPayload) => {
+      playSound('emote');
+      bumpSocialVersion();
+      const tagText = data.fromPlayerTag ? ` (${formatPlayerTag(data.fromPlayerTag)})` : '';
+      showToast({
+        variant: 'info',
+        title: 'FRIEND REQUEST',
+        message: `${data.fromPlayerName}${tagText} sent you a friend request.`,
+        autoDismissMs: 4500,
+      });
+    };
+
+    const onFriendRequestUpdated = (data: FriendRequestUpdatedPayload) => {
+      bumpSocialVersion();
+      if (data.status === 'accepted') {
+        playSound('line');
+        showToast({
+          variant: 'success',
+          title: 'NEW FRIEND!',
+          message: `${data.peerPlayerName} accepted your friend request.`,
+          autoDismissMs: 3500,
+        });
+      }
+    };
 
     const onRoomUpdated = (room: RoomState) => {
       setRoom(room);
@@ -156,11 +262,58 @@ export function useSocketSync(): void {
     };
 
     const onGameFinished = (payload: GameFinishedPayload) => {
-      const myId = useGameStore.getState().playerId;
+      const state = useGameStore.getState();
+      const myId = state.playerId;
       lineCompleteHaptic();
       playSound(payload.winnerId === myId ? 'win' : 'lose');
-      setFinishedGame(payload);
-      router.replace(`/result/${payload.roomId}`);
+
+      // Check database for any newly unlocked board themes earned by this match
+      if (!state.isGuest && myId) {
+        const prevUnlocked = new Set(state.unlockedBoardThemes);
+        setTimeout(() => {
+          void fetchPlayerThemes(myId)
+            .then((profile) => {
+              if (!profile) return;
+              const newlyUnlocked = profile.unlockedBoardThemes.filter(
+                (id) => !prevUnlocked.has(id)
+              );
+              void applyThemeProfile(profile);
+              if (newlyUnlocked.length > 0) {
+                const firstTheme = BOARD_THEMES[newlyUnlocked[0]];
+                showToast({
+                  variant: 'success',
+                  title: 'NEW BOARD UNLOCKED!',
+                  message: `You unlocked ${firstTheme.name}${newlyUnlocked.length > 1 ? ` (+${newlyUnlocked.length - 1} more)` : ''}!`,
+                  autoDismissMs: 5000,
+                });
+              }
+            })
+            .catch(() => {});
+        }, 500);
+      }
+
+      if (finishTimerRef.current) {
+        clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = null;
+      }
+
+      const hasActiveGame = Boolean(useGameStore.getState().activeGame);
+      if (payload.resultType === 'forfeit' || !hasActiveGame) {
+        setFinishedGame(payload);
+        router.replace(`/result/${payload.roomId}`);
+        return;
+      }
+
+      // Keep the final board visible with its completed strike line & winner banner before revealing results
+      setPendingFinish(payload);
+      finishTimerRef.current = setTimeout(() => {
+        finishTimerRef.current = null;
+        if (useGameStore.getState().pendingFinish?.matchId !== payload.matchId) {
+          return;
+        }
+        setFinishedGame(payload);
+        router.replace(`/result/${payload.roomId}`);
+      }, FINISH_REVEAL_DELAY_MS);
     };
 
     const onGameEmote = (emote: GameEmoteBroadcast) => {
@@ -217,8 +370,17 @@ export function useSocketSync(): void {
     socket.on(SOCKET_EVENTS.QUEUE_MATCH_CANCELLED, onQueueMatchCancelled);
     socket.on(SOCKET_EVENTS.PLAYER_CONNECTION_CHANGED, onConnectionChanged);
     socket.on(SOCKET_EVENTS.ERROR_EVENT, onError);
+    socket.on(SOCKET_EVENTS.PRESENCE_UPDATED, onPresenceUpdated);
+    socket.on(SOCKET_EVENTS.INVITE_RECEIVED, onInviteReceived);
+    socket.on(SOCKET_EVENTS.INVITE_DECLINED, onInviteDeclined);
+    socket.on(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, onFriendRequestReceived);
+    socket.on(SOCKET_EVENTS.FRIEND_REQUEST_UPDATED, onFriendRequestUpdated);
 
     return () => {
+      if (finishTimerRef.current) {
+        clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = null;
+      }
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off(SOCKET_EVENTS.ROOM_UPDATED, onRoomUpdated);
@@ -232,6 +394,11 @@ export function useSocketSync(): void {
       socket.off(SOCKET_EVENTS.QUEUE_MATCH_CANCELLED, onQueueMatchCancelled);
       socket.off(SOCKET_EVENTS.PLAYER_CONNECTION_CHANGED, onConnectionChanged);
       socket.off(SOCKET_EVENTS.ERROR_EVENT, onError);
+      socket.off(SOCKET_EVENTS.PRESENCE_UPDATED, onPresenceUpdated);
+      socket.off(SOCKET_EVENTS.INVITE_RECEIVED, onInviteReceived);
+      socket.off(SOCKET_EVENTS.INVITE_DECLINED, onInviteDeclined);
+      socket.off(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, onFriendRequestReceived);
+      socket.off(SOCKET_EVENTS.FRIEND_REQUEST_UPDATED, onFriendRequestUpdated);
     };
   }, [
     router,
@@ -239,6 +406,7 @@ export function useSocketSync(): void {
     setRoom,
     setDraftBoard,
     setActiveGame,
+    setPendingFinish,
     setFinishedGame,
     setOpponentDisconnected,
     setError,
@@ -249,5 +417,9 @@ export function useSocketSync(): void {
     pushChatMessage,
     setMatchmakingActive,
     setMatchFound,
+    applyThemeProfile,
+    setPlayerOnline,
+    bumpSocialVersion,
+    setPendingInvite,
   ]);
 }

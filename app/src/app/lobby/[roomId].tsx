@@ -20,6 +20,7 @@ import {
 } from '@bingo/contracts';
 import { DraftBoardModal } from '@/components/lobby/DraftBoardModal';
 import { QrInviteModal } from '@/components/lobby/QrInviteModal';
+import { BoardThemeChipButton, BoardThemeModal } from '@/components/settings/BoardThemeModal';
 import { ArcadeButton } from '@/components/ui/ArcadeButton';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import { GameBackdrop } from '@/components/ui/GameBackdrop';
@@ -54,6 +55,7 @@ export default function LobbyScreen() {
   const [starting, setStarting] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [arrangeOpen, setArrangeOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
   const [autoJoinTried, setAutoJoinTried] = useState(false);
 
   // Support deep links (bingo://lobby/ABC123) by auto-joining if not already in the room
@@ -331,6 +333,8 @@ export default function LobbyScreen() {
               </View>
             </View>
 
+            <BoardThemeChipButton onPress={() => setThemeOpen(true)} />
+
             <ArcadeButton
               label={me?.boardReady ? 'Board Locked • Edit' : 'Arrange / Reshuffle Board'}
               variant={me?.boardReady ? 'blue' : 'purple'}
@@ -381,6 +385,8 @@ export default function LobbyScreen() {
           onSwapCells={handleSwapCells}
           onToggleReady={handleToggleReady}
         />
+
+        <BoardThemeModal visible={themeOpen} onClose={() => setThemeOpen(false)} />
       </SafeAreaView>
     </GameBackdrop>
   );

@@ -6,6 +6,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -17,8 +18,17 @@ export const players = pgTable(
   'players',
   {
     id: text('id').primaryKey(),
+    playerTag: text('player_tag'),
     displayName: text('display_name').notNull(),
     avatarColor: text('avatar_color').notNull().default('#3B82F6'),
+    selectedBoardTheme: text('selected_board_theme').notNull().default('classic_arcade'),
+    unlockedBoardThemes: jsonb('unlocked_board_themes')
+      .$type<string[]>()
+      .notNull()
+      .default(['classic_arcade', 'neon_arcade']),
+    eloRating: integer('elo_rating').notNull().default(0),
+    peakEloRating: integer('peak_elo_rating').notNull().default(0),
+    pushToken: text('push_token'),
     isGuest: boolean('is_guest').notNull().default(true),
     isBot: boolean('is_bot').notNull().default(false),
     gamesPlayed: integer('games_played').notNull().default(0),
@@ -31,8 +41,57 @@ export const players = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    uniqueIndex('uq_players_player_tag').on(table.playerTag),
     index('idx_players_wins').on(table.wins),
     index('idx_players_best_streak').on(table.bestStreak),
+    index('idx_players_elo_rating').on(table.eloRating),
+  ]
+);
+
+/**
+ * Friend requests between signed-in players. Accepting inserts bidirectional rows into player_friends.
+ */
+export const friendRequests = pgTable(
+  'friend_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    senderId: text('sender_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    receiverId: text('receiver_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['pending', 'accepted', 'declined'] })
+      .notNull()
+      .default('pending'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_friend_requests_pair').on(table.senderId, table.receiverId),
+    index('idx_friend_requests_sender_id').on(table.senderId),
+    index('idx_friend_requests_receiver_id').on(table.receiverId),
+  ]
+);
+
+/**
+ * Saved friend connections for signed-in players (enables online presence & direct invites).
+ */
+export const playerFriends = pgTable(
+  'player_friends',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    playerId: text('player_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    friendId: text('friend_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_player_friends_pair').on(table.playerId, table.friendId),
+    index('idx_player_friends_player_id').on(table.playerId),
   ]
 );
 
@@ -93,5 +152,7 @@ export const matches = pgTable(
 
 export type PlayerDbRow = typeof players.$inferSelect;
 export type NewPlayerDbRow = typeof players.$inferInsert;
+export type PlayerFriendDbRow = typeof playerFriends.$inferSelect;
+export type FriendRequestDbRow = typeof friendRequests.$inferSelect;
 export type MatchDbRow = typeof matches.$inferSelect;
 export type NewMatchDbRow = typeof matches.$inferInsert;
