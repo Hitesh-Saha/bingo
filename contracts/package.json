@@ -1,6 +1,6 @@
 {
   "name": "@hitesh-saha/bingo-contracts",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Shared ts-rest contracts, Zod schemas, constants, and Socket.IO event types for BINGO.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
