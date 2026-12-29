@@ -1,0 +1,17 @@
+
+# Create preview builds
+#
+# Builds Android and iOS preview builds for devices and simulators.
+# Learn more: https://docs.expo.dev/develop/development-builds/introduction/
+#
+# Created by EAS CLI v28.5.0
+
+name: Create Preview Builds
+jobs:
+  android_preview_build:
+    name: Build Android
+    type: build
+    params:
+      platform: android
+      profile: preview
+
